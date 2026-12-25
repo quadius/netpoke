@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f5f7" id="theme-color">
+<title>Bypass</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main>
+  <section class="view" id="view-home" aria-label="Home">
+    <div id="home-alert"></div>
+    <div id="home-power"></div>
+    <div id="home-notes"></div>
+    <div id="home-exclude"></div>
+  </section>
+  <section class="view" id="view-apps" hidden aria-label="Apps">
+    <div id="apps-running"></div>
+    <div id="apps-tiles"></div>
+  </section>
+  <section class="view" id="view-logs" hidden aria-label="Logs"></section>
+  <section class="view" id="view-diagnose" hidden aria-label="Diagnose">
+    <div id="diag-site"></div>
+    <div id="diag-pc"></div>
+  </section>
+  <section class="view" id="view-settings" hidden aria-label="Settings"></section>
+</main>
+<div id="setup" class="setup" hidden></div>
+<div id="modal" class="modal-backdrop" hidden></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="offline" class="gone" hidden>
+  <div>
+    <img src="icon.svg" alt="" width="40" height="40">
+    <h2>Bypass has closed</h2>
+    <p>Open it again from the Start menu.</p>
+  </div>
+</div>
+</body>
+</html>

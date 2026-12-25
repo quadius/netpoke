@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bypassd"
+version = "0.9.1"
+description = "Find out how a network restricts traffic (DNS blocking, SNI filtering, TLS interception) and test, per site, which connection method still works"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []  # standard library only; needs the system tools listed below
+keywords = ["network-diagnostics", "tls", "sni", "dns", "dpi", "network-namespace", "proxy"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Networking :: Monitoring",
+    "Topic :: Internet :: Proxy Servers",
+]
+# Runtime system tools (not Python packages): pasta (passt), nftables, util-linux (unshare),
+# openssl, bash. Optional: tor (for --tor), nss (certutil, for trust-browser), flatpak.
+
+[project.scripts]
+bypass = "bypassd.cli:main"
+
+[project.gui-scripts]
+bypass-app = "bypassd.gui.__main__:main"
+
+[tool.setuptools]
+packages = ["bypassd", "bypassd.gui"]
+
+[tool.setuptools.package-data]
+bypassd = ["defaults.json", "README.md", "COVERAGE.md"]
+"bypassd.gui" = ["static/*"]

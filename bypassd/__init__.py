@@ -1,0 +1,2 @@
+"""bypassd: generic, app-agnostic SNI-filter bypass."""
+__version__ = "0.9.1"
