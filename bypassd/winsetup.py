@@ -259,8 +259,11 @@ def uninstall():
     print("Removed the Start menu shortcuts.")
     if os.path.isdir(dest):
         if _same(bundle_dir(), dest):
-            # This Python runs from the folder being removed: delete it after we exit.
-            subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & rmdir /s /q "{dest}"',
+            # This Python runs from the folder being removed: delete it after we exit, trying
+            # again while something (an antivirus scan) still holds a file. Not from inside it.
+            subprocess.Popen(f'cmd /c for /l %i in (1,1,30) do @if exist "{dest}" '
+                             f'(ping -n 3 127.0.0.1 >nul & rmdir /s /q "{dest}")',
+                             cwd=os.environ.get("SystemRoot") or None,
                              creationflags=0x08000000 | 0x00000008)   # no window, detached
         else:
             shutil.rmtree(dest, ignore_errors=True)
