@@ -1,18 +1,18 @@
-# Builds dist\Bypass-Setup-<version>.exe from dist\bypass-windows.zip (made by
+# Builds dist\Netpoke-Setup-<version>.exe from dist\netpoke-windows.zip (made by
 # release/build-bundles.sh). Needs Inno Setup 6:  winget install JRSoftware.InnoSetup
 #   powershell -ExecutionPolicy Bypass -File release\windows\build-installer.ps1
 param([string]$Zip = "", [string]$Out = "")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $Zip) { $Zip = Join-Path $root 'dist\bypass-windows.zip' }
+if (-not $Zip) { $Zip = Join-Path $root 'dist\netpoke-windows.zip' }
 if (-not $Out) { $Out = Join-Path $root 'dist' }
 $ver = (Select-String -Path (Join-Path $root 'pyproject.toml') -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
 
-$work = Join-Path ([IO.Path]::GetTempPath()) "bypass-installer-$PID"
+$work = Join-Path ([IO.Path]::GetTempPath()) "netpoke-installer-$PID"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 Expand-Archive $Zip -DestinationPath $work
-$stage = Join-Path $work 'bypass'
-$icon = Join-Path $stage 'bypass.ico'
+$stage = Join-Path $work 'netpoke'
+$icon = Join-Path $stage 'netpoke.ico'
 if (-not (Test-Path $icon)) {
     # The bundle's own Python draws the icon (standard library only).
     & (Join-Path $stage 'python\python.exe') (Join-Path $PSScriptRoot 'make_icon.py') $icon
@@ -28,7 +28,7 @@ if (-not $iscc) {
 }
 if (-not $iscc) { throw "Inno Setup 6 is needed: winget install JRSoftware.InnoSetup" }
 New-Item -ItemType Directory -Force $Out | Out-Null
-& $iscc "/DAppVersion=$ver" "/DStage=$stage" "/DIcon=$icon" "/DOutDir=$((Resolve-Path $Out).Path)" (Join-Path $PSScriptRoot 'bypass.iss')
+& $iscc "/DAppVersion=$ver" "/DStage=$stage" "/DIcon=$icon" "/DOutDir=$((Resolve-Path $Out).Path)" (Join-Path $PSScriptRoot 'netpoke.iss')
 if ($LASTEXITCODE -ne 0) { throw "iscc failed" }
 Remove-Item -Recurse -Force $work
-Get-Item (Join-Path $Out "Bypass-Setup-$ver.exe")
+Get-Item (Join-Path $Out "Netpoke-Setup-$ver.exe")

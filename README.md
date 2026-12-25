@@ -1,13 +1,13 @@
-# bypass
+# netpoke
 
 **Find out how a network restricts traffic, and what still gets through.**
 
 When a site doesn't open on a managed network, the browser says "connection reset" and nothing
-more. bypass takes the connection apart step by step and names the cause: DNS blocking, a blocked
+more. netpoke takes the connection apart step by step and names the cause: DNS blocking, a blocked
 address, filtering by site name (SNI), or a replaced certificate.
 
 ```console
-$ bypass diagnose blocked.example
+$ netpoke diagnose blocked.example
   ok   Name lookup                        blocked.example is at 203.0.113.7.
   ok   Connection                         The server accepts connections (12 ms).
    x   Handshake with the real name       Cut off right after the name was sent.
@@ -52,31 +52,31 @@ every connection and the method it took, and the diagnosis above.
 
 <img src="docs/images/diagnose.png" width="620" alt="Developer mode, Diagnose: each step of a connection to example.com with its result"> <img src="docs/images/home.png" width="290" alt="The app: one switch and the exclusions">
 
-Download `Bypass-Setup-<version>.exe` from **Releases**. It isn't code-signed, so SmartScreen warns
-first (More info > Run anyway). Python is included. `bypass-windows.zip` is the portable version.
+Download `Netpoke-Setup-<version>.exe` from **Releases**. It isn't code-signed, so SmartScreen warns
+first (More info > Run anyway). Python is included. `netpoke-windows.zip` is the portable version.
 
 ## Linux
 
 ```bash
-python3 bypass-linux.pyz install     # from Releases, or ./install.sh in a clone
-bypass doctor                        # what is missing, and the command to install it
-bypass diagnose example.com
-bypass firefox                       # run one program through it
+python3 netpoke-linux.pyz install     # from Releases, or ./install.sh in a clone
+netpoke doctor                        # what is missing, and the command to install it
+netpoke diagnose example.com
+netpoke firefox                       # run one program through it
 ```
 
 Needs Python 3.10+, `passt`, `nftables`, `util-linux`, `openssl` and unprivileged user namespaces.
-Ubuntu 24.04+ restricts those through AppArmor; `bypass doctor` shows the setting. Snap apps can't
+Ubuntu 24.04+ restricts those through AppArmor; `netpoke doctor` shows the setting. Snap apps can't
 run inside it.
 
 ## Inside
 
 | Part | What is interesting there |
 |---|---|
-| [`diagnose.py`](bypassd/diagnose.py) | Controlled comparisons that separate the causes; the conclusion is a pure, tested function |
-| [`probe.py`](bypassd/probe.py), [`race.py`](bypassd/race.py) | Splitting a ClientHello at TCP or TLS level, HelloRetryRequest, racing verified handshakes |
-| [`x509lite.py`](bypassd/x509lite.py) | A small DER/X.509 encoder: name-constrained CA and leaf certificates without dependencies |
-| [`winlaunch.py`](bypassd/winlaunch.py), [`wintcp.py`](bypassd/wintcp.py) | Win32 through `ctypes`: proxy setting with crash recovery, mapping a socket to its process |
-| [`gui/`](bypassd/gui) | A local web UI behind a token, Host check and strict CSP; tray icon without a toolkit |
+| [`diagnose.py`](netpoke/diagnose.py) | Controlled comparisons that separate the causes; the conclusion is a pure, tested function |
+| [`probe.py`](netpoke/probe.py), [`race.py`](netpoke/race.py) | Splitting a ClientHello at TCP or TLS level, HelloRetryRequest, racing verified handshakes |
+| [`x509lite.py`](netpoke/x509lite.py) | A small DER/X.509 encoder: name-constrained CA and leaf certificates without dependencies |
+| [`winlaunch.py`](netpoke/winlaunch.py), [`wintcp.py`](netpoke/wintcp.py) | Win32 through `ctypes`: proxy setting with crash recovery, mapping a socket to its process |
+| [`gui/`](netpoke/gui) | A local web UI behind a token, Host check and strict CSP; tray icon without a toolkit |
 
 Tests run on every push, on Linux and on real Windows: unit tests, a simulated name filter in front
 of a real site with real browsers, and the installer from install to uninstall. A new version is
@@ -84,12 +84,12 @@ released only if they pass.
 
 ```bash
 python3 -m pytest tests                       # no network needed
-BYPASSD_INTEGRATION=1 python3 -m pytest tests # live tests too (pasta, nft, network)
+NETPOKE_INTEGRATION=1 python3 -m pytest tests # live tests too (pasta, nft, network)
 ```
 
 ## Limits
 
-- Programs that ignore every proxy setting can't be followed on Windows. bypass lists them.
+- Programs that ignore every proxy setting can't be followed on Windows. netpoke lists them.
 - UDP (games, QUIC) is not touched.
 - A filter that reassembles the whole handshake, or blocks by address, is recognised, but splitting
   doesn't get past it.
@@ -97,8 +97,8 @@ BYPASSD_INTEGRATION=1 python3 -m pytest tests # live tests too (pasta, nft, netw
 ## Docs
 
 [Usage](USAGE.md) · [How filtering works](docs/HOW-FILTERING-WORKS.md) ·
-[Engine reference](bypassd/README.md) · [Desktop app](docs/DESKTOP-APP.md) ·
-[Client coverage](bypassd/COVERAGE.md) · [Releasing](docs/RELEASING.md)
+[Engine reference](netpoke/README.md) · [Desktop app](docs/DESKTOP-APP.md) ·
+[Client coverage](netpoke/COVERAGE.md) · [Releasing](docs/RELEASING.md)
 
 ## Responsible use
 

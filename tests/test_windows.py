@@ -10,8 +10,8 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import winlaunch  # noqa: E402
-from bypassd.winlaunch import REG_DWORD, REG_SZ, SystemProxy  # noqa: E402
+from netpoke import winlaunch  # noqa: E402
+from netpoke.winlaunch import REG_DWORD, REG_SZ, SystemProxy  # noqa: E402
 
 USER_SETTING = {"ProxyEnable": [0, REG_DWORD], "ProxyServer": ["corp:3128", REG_SZ],
                 "ProxyOverride": None, "AutoConfigURL": ["http://wpad/proxy.pac", REG_SZ],
@@ -206,10 +206,10 @@ def test_resolve_presets_and_known_paths(monkeypatch, tmp_path):
 
 
 def test_cli_windows_dispatch(monkeypatch, tmp_path):
-    from bypassd import cli
+    from netpoke import cli
     monkeypatch.setattr(cli, "IS_WINDOWS", True)
-    monkeypatch.setenv("BYPASSD_CONFIG", str(tmp_path / "config.json"))
-    monkeypatch.setenv("BYPASSD_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("NETPOKE_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("NETPOKE_STATE", str(tmp_path / "state"))
     calls = []
     monkeypatch.setattr(winlaunch, "turn_off", lambda: calls.append("off") or 0)
     monkeypatch.setattr(winlaunch, "run", lambda cmd, cfg, **k: calls.append((cmd, k.get("hold"))) or 0)
@@ -226,7 +226,7 @@ def test_cli_windows_dispatch(monkeypatch, tmp_path):
 
 
 def test_other_tool_changed_setting_is_left_alone(tmp_path, capsys):
-    """W1: a VPN client set its own proxy while bypass ran: do not overwrite it on exit."""
+    """W1: a VPN client set its own proxy while netpoke ran: do not overwrite it on exit."""
     reg = FakeReg(USER_SETTING)
     sp = SystemProxy(str(tmp_path), reg)
     sp.enable(4321)
@@ -241,8 +241,8 @@ def test_runonce_safety_net_set_and_cleared(tmp_path):
     """W2: while on, a RunOnce entry restores the setting after a reboot; removed on exit."""
     reg = FakeReg(USER_SETTING)
     sp = SystemProxy(str(tmp_path), reg)
-    sp.enable(4321, restore_command='"pythonw.exe" -m bypassd.cli off')
-    assert reg.runonce[SystemProxy.RUNONCE_NAME].endswith("bypassd.cli off")
+    sp.enable(4321, restore_command='"pythonw.exe" -m netpoke.cli off')
+    assert reg.runonce[SystemProxy.RUNONCE_NAME].endswith("netpoke.cli off")
     sp.disable()
     assert reg.runonce == {}
     assert reg.values == USER_SETTING
@@ -346,16 +346,16 @@ class RunReg(FakeReg):
 def test_autostart_sets_steam_entry_aside_and_restores_it(tmp_path):
     orig = r'"C:\Program Files (x86)\Steam\steam.exe" -silent'
     reg = RunReg({"Steam": orig})
-    ours = '"pythonw.exe" -m bypassd steam -silent'
+    ours = '"pythonw.exe" -m netpoke steam -silent'
     sd = str(tmp_path)
     winlaunch.autostart_on("steam", sd, reg, command=ours)
-    assert reg.run == {"bypass-steam": ours}             # Steam would otherwise start twice
+    assert reg.run == {"netpoke-steam": ours}             # Steam would otherwise start twice
     assert winlaunch.autostart_status(sd, reg) == "on"
     winlaunch.autostart_on("steam", sd, reg, command=ours)               # twice: original kept
     reg.run["Steam"] = orig                                               # Steam wrote it back
     assert winlaunch.autostart_status(sd, reg) == "twice"
     assert winlaunch.autostart_reassert(sd, reg) is True
-    assert reg.run == {"bypass-steam": ours}
+    assert reg.run == {"netpoke-steam": ours}
     winlaunch.autostart_off(sd, reg)
     assert reg.run == {"Steam": orig}
     assert winlaunch.autostart_status(sd, reg) == "off"
@@ -363,7 +363,7 @@ def test_autostart_sets_steam_entry_aside_and_restores_it(tmp_path):
 
 def test_autostart_off_keeps_a_newer_steam_entry(tmp_path):
     reg = RunReg({"Steam": "old"})
-    winlaunch.autostart_on("steam", str(tmp_path), reg, command="x -m bypassd steam -silent")
+    winlaunch.autostart_on("steam", str(tmp_path), reg, command="x -m netpoke steam -silent")
     reg.run["Steam"] = "new"            # user changed Steam's setting meanwhile
     winlaunch.autostart_off(str(tmp_path), reg)
     assert reg.run == {"Steam": "new"}
@@ -371,7 +371,7 @@ def test_autostart_off_keeps_a_newer_steam_entry(tmp_path):
 
 def test_autostart_without_previous_entry_removes_ours(tmp_path):
     reg = RunReg()
-    winlaunch.autostart_on("steam", str(tmp_path), reg, command="x -m bypassd steam -silent")
+    winlaunch.autostart_on("steam", str(tmp_path), reg, command="x -m netpoke steam -silent")
     winlaunch.autostart_off(str(tmp_path), reg)
     assert reg.run == {}
 
@@ -398,10 +398,10 @@ def _table6(rows):
 
 
 def test_tcp_table_parsing_and_direct_filter(tmp_path):
-    from bypassd import wintcp
+    from netpoke import wintcp
     rows4 = [(5, "10.0.0.5", 50000, "23.1.2.3", 443, 100),      # direct to the web: listed
              (5, "127.0.0.1", 50001, "127.0.0.1", 6000, 100),   # to our proxy: not listed
-             (5, "10.0.0.5", 50002, "23.1.2.3", 443, 7),        # bypass itself: not listed
+             (5, "10.0.0.5", 50002, "23.1.2.3", 443, 7),        # netpoke itself: not listed
              (2, "0.0.0.0", 443, "0.0.0.0", 0, 100),            # listening: not listed
              (5, "10.0.0.5", 50003, "23.1.2.3", 27020, 100)]    # other port: not listed
     parsed = wintcp.parse_table(_table4(rows4), wintcp.AF_INET)
@@ -430,7 +430,7 @@ def _http_origin(name):
     seen = []
 
     def conn(c):
-        from bypassd.frontproxy import _Reader
+        from netpoke.frontproxy import _Reader
         rd = _Reader(c)
         try:
             while True:
@@ -468,7 +468,7 @@ def _http_origin(name):
 
 
 def _read_response(rd, head_only=False):
-    from bypassd.frontproxy import _Headers, _copy_body
+    from netpoke.frontproxy import _Headers, _copy_body
     head = rd.head()
     hdr = _Headers(head.split("\r\n")[1:])
     if head_only:
@@ -483,8 +483,8 @@ def _read_response(rd, head_only=False):
 
 
 def test_frontproxy_plain_http_keepalive_two_hosts(tmp_path):
-    from bypassd.frontproxy import FrontProxy, _Reader
-    from bypassd.policy import DEFAULTS
+    from netpoke.frontproxy import FrontProxy, _Reader
+    from netpoke.policy import DEFAULTS
     a, seen_a = _http_origin("A")
     b, seen_b = _http_origin("B")
     px = FrontProxy({**DEFAULTS, "rules": []}, str(tmp_path))
@@ -514,8 +514,8 @@ def test_frontproxy_plain_http_keepalive_two_hosts(tmp_path):
 
 
 def test_frontproxy_plain_http_close_delimited_and_sinkhole(tmp_path):
-    from bypassd.frontproxy import FrontProxy, _Reader
-    from bypassd.policy import DEFAULTS
+    from netpoke.frontproxy import FrontProxy, _Reader
+    from netpoke.policy import DEFAULTS
     a, _ = _http_origin("A")
     px = FrontProxy({**DEFAULTS, "rules": []}, str(tmp_path))
     port = px.start()
@@ -540,10 +540,10 @@ def test_frontproxy_plain_http_close_delimited_and_sinkhole(tmp_path):
         a.close()
 
 
-# ---------------------------------------------------------------------------- 0.6: bypass report
+# ---------------------------------------------------------------------------- 0.6: netpoke report
 
 def test_redaction():
-    from bypassd.report import redact
+    from netpoke.report import redact
     text = ("C:\\Users\\Asha\\AppData\\Local\\Roblox user=asha steamid 76561198012345678 [U:1:52079950] "
             "Authorization: Bearer abc.def token=SECRET123&x=1 mail asha@example.edu "
             "cookie: .ROBLOSECURITY=_|WARNING:-DO-NOT-SHARE-THIS "
@@ -564,14 +564,14 @@ def test_redaction():
 def test_report_zip(tmp_path):
     import json
     import zipfile
-    from bypassd import report
+    from netpoke import report
     sd = tmp_path / "state"
     for i, name in enumerate(("20261101-100000-a", "20261102-100000-b", "20261103-100000-c",
                               "20261104-100000-d")):
         d = sd / "runs" / name
         d.mkdir(parents=True)
-        (d / "proxy.log").write_text("10:00:00 [bypassd] store.steampowered.com:443 -> split (raced head8)\n"
-                                     "10:00:01 [bypassd] store.steampowered.com:443 -> split now uses tls1\n"
+        (d / "proxy.log").write_text("10:00:00 [netpoke] store.steampowered.com:443 -> split (raced head8)\n"
+                                     "10:00:01 [netpoke] store.steampowered.com:443 -> split now uses tls1\n"
                                      "token=abcdef\n")
         os.utime(d, (1_000_000 + i, 1_000_000 + i))
     last = sd / "runs" / "20261104-100000-d"
@@ -583,18 +583,18 @@ def test_report_zip(tmp_path):
     assert any("EasyAntiCheat.exe (1)" in ln for ln in summary)
     assert summary[-2].startswith("run 20261104-100000-d: 1 split;")   # "now uses" is not a connection
     names = zipfile.ZipFile(path).namelist()
-    assert "bypass-report/runs/20261104-100000-d/connections.txt" in names
+    assert "netpoke-report/runs/20261104-100000-d/connections.txt" in names
     assert not any("20261101" in n for n in names)               # only the last 3 runs
     z = zipfile.ZipFile(path)
-    assert z.read("bypass-report/doctor.txt") == b"doctor ran\n"
-    assert b"abcdef" not in z.read("bypass-report/runs/20261104-100000-d/proxy.log")
-    assert "other" not in json.loads(z.read("bypass-report/config.json"))
+    assert z.read("netpoke-report/doctor.txt") == b"doctor ran\n"
+    assert b"abcdef" not in z.read("netpoke-report/runs/20261104-100000-d/proxy.log")
+    assert "other" not in json.loads(z.read("netpoke-report/config.json"))
 
 
 def test_frontproxy_retries_only_safe_requests_on_closed_upstream(tmp_path):
     """The origin answers one request per connection, then closes without saying so."""
-    from bypassd.frontproxy import FrontProxy, _Reader
-    from bypassd.policy import DEFAULTS
+    from netpoke.frontproxy import FrontProxy, _Reader
+    from netpoke.policy import DEFAULTS
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(8)
@@ -642,7 +642,7 @@ def test_refused_run_leaves_no_run_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(winlaunch, "other_instances", lambda image: [1234])
     with pytest.raises(SystemExit) as e:
         winlaunch.run([r"C:\Steam\steam.exe"], {"rules": []}, sd=str(tmp_path), reg=FakeReg(USER_SETTING))
-    assert "bypass --restart steam" in str(e.value)
+    assert "netpoke --restart steam" in str(e.value)
     assert os.listdir(tmp_path / "runs") == []
 
 
@@ -669,15 +669,15 @@ def test_runs_are_pruned_but_live_and_recent_ones_kept(tmp_path):
 
 # ---------------------------------------------------------------- the app's own window vs the user's browser
 
-PROCS = [(10, 1, "msedge.exe"), (11, 10, "msedge.exe"), (12, 10, "msedge.exe"),   # the Bypass window
+PROCS = [(10, 1, "msedge.exe"), (11, 10, "msedge.exe"), (12, 10, "msedge.exe"),   # the Netpoke window
          (20, 1, "msedge.exe"), (21, 20, "msedge.exe"),                          # the user's Edge
          (30, 1, "steam.exe")]
-CMDS = {10: r'"msedge.exe" --app=http://127.0.0.1:5000/ --user-data-dir=C:\U\AppData\Local\bypassd\gui-window',
+CMDS = {10: r'"msedge.exe" --app=http://127.0.0.1:5000/ --user-data-dir=C:\U\AppData\Local\netpoke\gui-window',
         11: "msedge.exe --type=renderer", 12: "msedge.exe --type=gpu-process",
         20: "msedge.exe --no-startup-window --win-session-start", 21: "msedge.exe --type=renderer"}
 
 
-def test_the_bypass_window_is_not_the_users_edge():
+def test_the_netpoke_window_is_not_the_users_edge():
     pids = winlaunch.other_instances("msedge.exe", PROCS, lambda p: CMDS.get(p, ""))
     assert pids == [20, 21]
     only_ours = [p for p in PROCS if p[0] in (10, 11, 12)]
@@ -777,7 +777,7 @@ def test_close_app_also_closes_what_a_launcher_started(monkeypatch):
 # ---------------------------------------------------------------- Microsoft Store apps and All apps
 
 def test_store_apps_allow_records_and_undo_removes_only_ours(tmp_path):
-    from bypassd import winstore
+    from netpoke import winstore
     sd = str(tmp_path)
     a, b, c = ("S-1-15-2-1-2-3-4-5-6-7", "S-1-15-2-1-2-3-4-5-6-8", "S-1-15-2-1-2-3-4-5-6-9")
     scripts = []
@@ -796,14 +796,14 @@ def test_store_apps_allow_records_and_undo_removes_only_ours(tmp_path):
 
 
 def test_store_apps_declined_prompt_changes_nothing(tmp_path):
-    from bypassd import winstore
+    from netpoke import winstore
     sd = str(tmp_path)
     r = winstore.allow(sd, runner=lambda p: None, apps={"S-1-15-2-1-2-3-4-5-6-7": "Store"}, already=set())
     assert r == "declined" and winstore.recorded(sd) == set()
 
 
 def test_store_apps_script_takes_only_real_sids(tmp_path):
-    from bypassd import winstore
+    from netpoke import winstore
     seen = []
     winstore.allow(str(tmp_path), runner=lambda p: seen.append(open(p).read()) or 0,
                    apps={"S-1-15-2-1-2-3-4-5-6-7": "ok", "S-1-15-2-1'; Remove-Item C:\\ -Recurse; '": "bad"},
@@ -812,7 +812,7 @@ def test_store_apps_script_takes_only_real_sids(tmp_path):
 
 
 def test_store_apps_bookkeeping_when_windows_cannot_be_read(tmp_path):
-    from bypassd import winstore
+    from netpoke import winstore
     sd = str(tmp_path)
     a, b = "S-1-15-2-1-2-3-4-5-6-7", "S-1-15-2-1-2-3-4-5-6-8"
     # The list of exempted apps cannot be read before: change nothing (can't tell ours apart).
@@ -867,8 +867,8 @@ def test_a_reused_process_id_does_not_hold_the_setting(tmp_path):
 
 
 def test_excluded_program_is_found_behind_its_embedded_browser():
-    from bypassd import wintcp
-    from bypassd.exclusions import Exclusions
+    from netpoke import wintcp
+    from netpoke.exclusions import Exclusions
     ex = Exclusions({"apps": [{"exe": "Teams.exe", "name": "Teams"}]})
     rows = [(5, "127.0.0.1", 50000, "127.0.0.1", 8080, 30), (5, "127.0.0.1", 8080, "127.0.0.1", 50000, 1),
             (5, "127.0.0.1", 50001, "127.0.0.1", 8080, 40), (5, "127.0.0.1", 50002, "127.0.0.1", 8080, 50)]

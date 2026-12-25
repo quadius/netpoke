@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bypassd import pkt  # noqa: E402
+from netpoke import pkt  # noqa: E402
 
 
 def test_ipv4_header_checksum_known_vector():

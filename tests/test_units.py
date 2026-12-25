@@ -1,4 +1,4 @@
-"""Unit tests for bypassd. No network, no root, no namespaces."""
+"""Unit tests for netpoke. No network, no root, no namespaces."""
 import os
 import socket
 import ssl
@@ -15,10 +15,10 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import sni, socks5  # noqa: E402
-from bypassd.ca import LeafIssuer, init_ca  # noqa: E402
-from bypassd.policy import Policy  # noqa: E402
-from bypassd.probe import http_ok  # noqa: E402
+from netpoke import sni, socks5  # noqa: E402
+from netpoke.ca import LeafIssuer, init_ca  # noqa: E402
+from netpoke.policy import Policy  # noqa: E402
+from netpoke.probe import http_ok  # noqa: E402
 
 
 def client_hello(server_name):
@@ -267,7 +267,7 @@ def test_cached_unreachable_is_reprobed_after_forget_and_uses_new_tier():
 
 
 def test_hex_addr_matches_proc_net_tcp_format():
-    from bypassd.proxy import _hex_addr
+    from netpoke.proxy import _hex_addr
     assert _hex_addr("127.0.0.1", 8898, False) == "0100007F:22C2"
 
 
@@ -312,7 +312,7 @@ def _payloads(stream):
 
 
 def test_split_strategies_preserve_the_clienthello():
-    from bypassd.probe import SPLIT_STRATEGIES, split_hello
+    from netpoke.probe import SPLIT_STRATEGIES, split_hello
     hello = _real_client_hello("store.steampowered.com")
     for strategy in SPLIT_STRATEGIES:
         chunks = split_hello(hello, "store.steampowered.com", strategy)
@@ -324,7 +324,7 @@ def test_split_strategies_preserve_the_clienthello():
 
 
 def test_tls_record_split_produces_two_valid_records():
-    from bypassd.probe import split_hello
+    from netpoke.probe import split_hello
     hello = _real_client_hello("store.steampowered.com")
     a, b = split_hello(hello, "store.steampowered.com", "tls1")
     assert a[0] == 0x16 and b[0] == 0x16
@@ -334,7 +334,7 @@ def test_tls_record_split_produces_two_valid_records():
 
 
 def test_bytewise_head_covers_handshake_header_and_random():
-    from bypassd.probe import BYTEWISE_HEAD, split_hello
+    from netpoke.probe import BYTEWISE_HEAD, split_hello
     hello = _real_client_hello("store.steampowered.com")
     chunks = split_hello(hello, "store.steampowered.com", "bytewise")
     assert len(chunks) == BYTEWISE_HEAD + 1
@@ -353,7 +353,7 @@ def test_pinned_host_goes_straight_to_a_tunnel_tier():
 
 
 def test_hostdial_passes_a_connected_socket(tmp_path):
-    from bypassd import hostdial
+    from netpoke import hostdial
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
@@ -378,7 +378,7 @@ def test_hostdial_passes_a_connected_socket(tmp_path):
 def test_spliced_connection_survives_idle_client():
     """Regression: the ClientHello read timeout used to stay on the client socket, so a
     keep-alive connection idle for 30 s stopped forwarding (Roblox server hops failed)."""
-    from bypassd.proxy import pipe
+    from netpoke.proxy import pipe
     a1, a2 = socket.socketpair()
     b1, b2 = socket.socketpair()
     a2.settimeout(0.2)                      # the proxy's side of the app connection
@@ -405,7 +405,7 @@ def test_explicit_split_rule(tmp_path):
 def test_cache_survives_concurrent_writers(tmp_path):
     """Regression: saving while another thread added entries raised
     'dictionary changed size during iteration' (seen on Windows with Steam)."""
-    from bypassd.probe import Cache
+    from netpoke.probe import Cache
     c = Cache(str(tmp_path / "v.json"))
     errors = []
 
@@ -428,7 +428,7 @@ def test_cache_survives_concurrent_writers(tmp_path):
 # ---------------------------------------------------------------- relay checks the real certificate (0.6.1)
 
 def test_cert_matches_names_and_wildcards():
-    from bypassd.probe import cert_matches
+    from netpoke.probe import cert_matches
     cert = {"subjectAltName": (("DNS", "dmx.upc.ubisoft.com"), ("DNS", "*.ubi.com"))}
     assert cert_matches(cert, "DMX.UPC.UBISOFT.COM.")
     assert cert_matches(cert, "static3.ubi.com")
@@ -439,7 +439,7 @@ def test_cert_matches_names_and_wildcards():
 
 
 def test_relay_ok_checks_chain_and_real_name(monkeypatch):
-    from bypassd import probe
+    from netpoke import probe
     d = tempfile.mkdtemp()
     ca, cakey = init_ca(os.path.join(d, "ca"), ["test"])
     leaf, leafkey = LeafIssuer(ca, cakey, os.path.join(d, "leaves")).leaf("site.test")
@@ -475,14 +475,14 @@ def test_relay_ok_checks_chain_and_real_name(monkeypatch):
 
 
 def test_decoy_candidates_include_no_name_unless_relay_is_off():
-    from bypassd.policy import decoy_candidates
+    from netpoke.policy import decoy_candidates
     assert decoy_candidates({"decoy_names": ["a.example"]}) == ["a.example", None]
     assert decoy_candidates({"decoy_names": ["a.example"], "relay": False}) == []
     assert decoy_candidates({"decoy_names": []}) == []          # empty list: relay off, as before
 
 
 def test_expired_leaf_is_reissued():
-    from bypassd import ca as camod
+    from netpoke import ca as camod
     d = tempfile.mkdtemp()
     crt, key = init_ca(os.path.join(d, "ca"), ["test"])
     iss = LeafIssuer(crt, key, os.path.join(d, "leaves"))
@@ -506,5 +506,5 @@ def test_version_is_the_same_in_both_places():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, "pyproject.toml")) as fh:
         toml = re.search(r'^version = "(.*)"', fh.read(), re.M).group(1)
-    from bypassd import __version__
+    from netpoke import __version__
     assert toml == __version__

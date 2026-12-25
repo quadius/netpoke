@@ -1,4 +1,4 @@
-"""Exclusions (sites and programs that skip bypass), and the direct path they take."""
+"""Exclusions (sites and programs that skip netpoke), and the direct path they take."""
 import json
 import os
 import socket
@@ -10,9 +10,9 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import frontproxy, proxy as proxymod  # noqa: E402
-from bypassd.exclusions import Exclusions, is_local, normalise_site  # noqa: E402
-from bypassd.policy import DEFAULTS, Decision  # noqa: E402
+from netpoke import frontproxy, proxy as proxymod  # noqa: E402
+from netpoke.exclusions import Exclusions, is_local, normalise_site  # noqa: E402
+from netpoke.policy import DEFAULTS, Decision  # noqa: E402
 
 
 @pytest.mark.parametrize("text,site", [
@@ -136,8 +136,8 @@ def test_left_alone_connections_are_never_raced(px, monkeypatch, why):
     assert px.lines == [f"lib.example.edu:{px.port_} -> passthrough ({why})"]
 
 
-def test_a_site_bypass_cannot_verify_is_left_to_the_app(px, monkeypatch):
-    """Old TLS or client certificates (internal sites): bypass's own check fails, the app's works."""
+def test_a_site_netpoke_cannot_verify_is_left_to_the_app(px, monkeypatch):
+    """Old TLS or client certificates (internal sites): netpoke's own check fails, the app's works."""
     srv, got = _server(ANSWER)
     px.ip, px.port_ = srv.getsockname()
     monkeypatch.setattr(proxymod, "is_local", lambda ip: False)
@@ -188,7 +188,7 @@ def test_plain_http_details(px):
 
 
 def test_command_line_and_old_configs(tmp_path, capsys):
-    from bypassd import cli
+    from netpoke import cli
     f = tmp_path / "config.json"
     f.write_text('{"rules": []}')                               # from a version without exclusions
     cli.ensure_config(str(f))

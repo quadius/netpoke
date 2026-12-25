@@ -2,12 +2,12 @@ name: release
 
 # A GitHub Release for every new version, with no manual step:
 #
-#   1. You change the version in pyproject.toml (and bypassd/__init__.py) and push to main.
+#   1. You change the version in pyproject.toml (and netpoke/__init__.py) and push to main.
 #   2. The "tests" workflow builds the files and tests them (the installer is installed,
 #      used and uninstalled on a real Windows machine).
 #   3. When "tests" succeeded, this workflow checks whether release v<version> exists. If
-#      not, it publishes exactly the files that run built and tested: Bypass-Setup-<v>.exe,
-#      bypass-windows.zip, bypass-linux.pyz and SHA256SUMS.txt.
+#      not, it publishes exactly the files that run built and tested: Netpoke-Setup-<v>.exe,
+#      netpoke-windows.zip, netpoke-linux.pyz and SHA256SUMS.txt.
 #
 # Pushes that keep the same version change nothing (the release already exists). To publish
 # again by hand: Actions > release > Run workflow (optionally with a tests run id).
@@ -76,9 +76,9 @@ jobs:
         id: ver
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
-          code=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' bypassd/__init__.py)
+          code=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' netpoke/__init__.py)
           if [ -z "$ver" ] || [ "$ver" != "$code" ]; then
-            echo "::error::version mismatch: pyproject.toml '$ver', bypassd/__init__.py '$code'"
+            echo "::error::version mismatch: pyproject.toml '$ver', netpoke/__init__.py '$code'"
             exit 1
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
@@ -127,10 +127,10 @@ jobs:
         run: |
           cd dist
           ls -l
-          for f in "Bypass-Setup-$VER.exe" bypass-windows.zip bypass-linux.pyz; do
+          for f in "Netpoke-Setup-$VER.exe" netpoke-windows.zip netpoke-linux.pyz; do
             [ -s "$f" ] || { echo "::error::missing $f in the tests run's files"; exit 1; }
           done
-          sha256sum "Bypass-Setup-$VER.exe" bypass-windows.zip bypass-linux.pyz > SHA256SUMS.txt
+          sha256sum "Netpoke-Setup-$VER.exe" netpoke-windows.zip netpoke-linux.pyz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Release notes
@@ -143,16 +143,16 @@ jobs:
           {
             echo "## Install on Windows"
             echo
-            echo "1. Download **Bypass-Setup-$VER.exe** below and double-click it."
+            echo "1. Download **Netpoke-Setup-$VER.exe** below and double-click it."
             echo "2. Windows SmartScreen may say \"Windows protected your PC\": the installer is not"
             echo "   code-signed. Click **More info**, then **Run anyway**."
-            echo "3. Open **Bypass** from the Start menu, turn on the switch."
+            echo "3. Open **Netpoke** from the Start menu, turn on the switch."
             echo
             echo "No administrator rights are needed. Installing over an older version keeps your"
-            echo "settings. Remove it in Settings > Apps > Installed apps > Bypass."
+            echo "settings. Remove it in Settings > Apps > Installed apps > Netpoke."
             echo
-            echo "Other files: **bypass-windows.zip** is the portable Windows version (unzip, then"
-            echo "*Open Bypass.cmd*); **bypass-linux.pyz** is for Linux (\`python3 bypass-linux.pyz install\`)."
+            echo "Other files: **netpoke-windows.zip** is the portable Windows version (unzip, then"
+            echo "*Open Netpoke.cmd*); **netpoke-linux.pyz** is for Linux (\`python3 netpoke-linux.pyz install\`)."
             echo "**SHA256SUMS.txt** lets you check that a download is complete."
             echo
             if [ -n "$prev" ]; then
@@ -174,6 +174,6 @@ jobs:
           SHA: ${{ steps.run.outputs.sha }}
           LATEST: ${{ steps.ver.outputs.latest }}
         run: |
-          gh release create "v$VER" --target "$SHA" --title "Bypass $VER" --notes-file notes.md --latest="$LATEST" \
-            "dist/Bypass-Setup-$VER.exe" dist/bypass-windows.zip dist/bypass-linux.pyz dist/SHA256SUMS.txt
+          gh release create "v$VER" --target "$SHA" --title "Netpoke $VER" --notes-file notes.md --latest="$LATEST" \
+            "dist/Netpoke-Setup-$VER.exe" dist/netpoke-windows.zip dist/netpoke-linux.pyz dist/SHA256SUMS.txt
           gh release view "v$VER"

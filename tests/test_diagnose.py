@@ -1,4 +1,4 @@
-"""bypass diagnose: against small local "networks" that filter, forge or work, with real TLS."""
+"""netpoke diagnose: against small local "networks" that filter, forge or work, with real TLS."""
 import os
 import socket
 import ssl
@@ -11,7 +11,7 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import diagnose, probe, x509lite  # noqa: E402
+from netpoke import diagnose, probe, x509lite  # noqa: E402
 
 SITE = "www.test.example"
 
@@ -73,7 +73,7 @@ def network(tmp_path, monkeypatch):
 def test_each_kind_of_network_is_recognised(network, kind, verdict, helps):
     seen = []
     r = diagnose.diagnose(SITE, port=network(kind), ip="127.0.0.1", progress=seen.append, timeout=2)
-    assert (r["verdict"], r["bypass_helps"]) == (verdict, helps), r
+    assert (r["verdict"], r["netpoke_helps"]) == (verdict, helps), r
     assert seen == r["steps"] and all(s["text"] for s in seen)
     if verdict in ("intercepted", "untrusted"):
         assert "Hotel Wi-Fi" in r["text"]

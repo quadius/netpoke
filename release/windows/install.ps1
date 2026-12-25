@@ -1,4 +1,4 @@
-# Installs bypass for the current Windows user. No administrator rights needed.
+# Installs netpoke for the current Windows user. No administrator rights needed.
 #   powershell -ExecutionPolicy Bypass -File install.ps1            (from a folder with the .whl)
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Remove
 param([switch]$Remove)
@@ -15,18 +15,18 @@ if (-not $py) {
 if ($LASTEXITCODE -ne 0) { Write-Host "pip is missing from this Python."; exit 1 }
 
 if ($Remove) {
-    & $py.Source -m pipx uninstall bypassd
-    & $py.Source -m bypassd.cli off 2>$null
-    Write-Host "Removed. Settings in $env:APPDATA\bypassd were kept."
+    & $py.Source -m pipx uninstall netpoke
+    & $py.Source -m netpoke.cli off 2>$null
+    Write-Host "Removed. Settings in $env:APPDATA\netpoke were kept."
     exit 0
 }
 
 & $py.Source -m pip install --user --quiet --upgrade pipx
 & $py.Source -m pipx ensurepath | Out-Null
-$wheel = Get-ChildItem -Path $PSScriptRoot -Filter 'bypassd-*.whl' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
-$src = if ($wheel) { $wheel.FullName } else { 'bypassd' }
+$wheel = Get-ChildItem -Path $PSScriptRoot -Filter 'netpoke-*.whl' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
+$src = if ($wheel) { $wheel.FullName } else { 'netpoke' }
 & $py.Source -m pipx install --force $src
 Write-Host ""
 Write-Host "Installed. Open a NEW terminal, then try:"
-Write-Host "  bypass doctor"
-Write-Host "  bypass roblox     |  bypass steam     |  bypass chrome"
+Write-Host "  netpoke doctor"
+Write-Host "  netpoke roblox     |  netpoke steam     |  netpoke chrome"

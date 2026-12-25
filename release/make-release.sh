@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# The sdist (bypassd-VER.tar.gz) is the full source release, install.sh included.
+# The sdist (netpoke-VER.tar.gz) is the full source release, install.sh included.
 # Builds a clean, shareable release into dist/ from an explicit allowlist.
 # Nothing outside the allowlist (old experiments, keys, browser profiles, logs) is ever included.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VER="$(sed -n 's/^version = "\(.*\)"/\1/p' "$REPO/pyproject.toml")"
-NAME="bypassd-$VER"
+NAME="netpoke-$VER"
 OUT="$REPO/dist"
 STAGE="$OUT/stage/$NAME"
 
@@ -14,13 +14,13 @@ mkdir -p "$STAGE"
 cd "$REPO"
 
 ALLOW=(
-  bypassd/*.py bypassd/gui/*.py bypassd/gui/static
-  bypassd/defaults.json
-  bypassd/README.md bypassd/COVERAGE.md
-  etc/bypassd.json install.sh USAGE.md LICENSE pyproject.toml MANIFEST.in
+  netpoke/*.py netpoke/gui/*.py netpoke/gui/static
+  netpoke/defaults.json
+  netpoke/README.md netpoke/COVERAGE.md
+  etc/netpoke.json install.sh USAGE.md LICENSE pyproject.toml MANIFEST.in
   tests/test_units.py tests/test_cli.py tests/test_integration.py tests/test_windows.py
   tests/test_gui.py tests/test_pkt.py tests/test_relay.py tests/test_hops.py
-  tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py tests/fake_dpi.py
+  tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py tests/test_oldname.py tests/fake_dpi.py
   tests/fake_socks5.py tests/ipv6_echo.py tests/clients
 )
 for f in "${ALLOW[@]}"; do
@@ -30,7 +30,7 @@ done
 cp README.md "$STAGE/README.md"
 mkdir -p "$STAGE/docs" && cp docs/*.md "$STAGE/docs/"
 mkdir -p "$STAGE/release/windows" && cp release/PKGBUILD "$STAGE/release/PKGBUILD"
-cp release/windows/install.ps1 release/windows/bypass.iss release/windows/build-installer.ps1 \
+cp release/windows/install.ps1 release/windows/netpoke.iss release/windows/build-installer.ps1 \
    release/windows/make_icon.py "$STAGE/release/windows/"
 find "$STAGE" -depth -name '__pycache__' -exec rm -rf {} +
 

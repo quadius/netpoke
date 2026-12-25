@@ -8,12 +8,12 @@ built or uploaded by hand.
 
 1. Change the version number in **two** places to the same value, for example `0.7.1`:
    - `pyproject.toml`: `version = "0.7.1"`
-   - `bypassd/__init__.py`: `__version__ = "0.7.1"`
+   - `netpoke/__init__.py`: `__version__ = "0.7.1"`
 2. Commit and push to `main`.
 3. Wait about 20 minutes. The release **v0.7.1** appears under **Releases**, with:
-   - `Bypass-Setup-0.7.1.exe`: the Windows installer (the file most people want)
-   - `bypass-windows.zip`: the portable Windows version
-   - `bypass-linux.pyz`: the Linux version
+   - `Netpoke-Setup-0.7.1.exe`: the Windows installer (the file most people want)
+   - `netpoke-windows.zip`: the portable Windows version
+   - `netpoke-linux.pyz`: the Linux version
    - `SHA256SUMS.txt`: checksums, to check that a download is complete
 
 A push that does not change the version publishes nothing new.
@@ -25,7 +25,7 @@ own computers, called *runners*, every time you push):
 
 1. **tests** (`test.yml`) runs the unit tests on Linux and Windows, builds the three files,
    and tests the installer for real on a Windows machine: it installs it, starts apps through
-   the Bypass app, checks the Windows proxy setting is restored, upgrades and uninstalls.
+   the Netpoke app, checks the Windows proxy setting is restored, upgrades and uninstalls.
    The files it built are kept for 14 days as *artifacts* of that run (short on purpose:
    a private repository gets 500 MB of free storage for them).
 2. **release** (`release.yml`) starts when **tests** finishes. It only continues if the tests

@@ -1,20 +1,20 @@
 # CI (Windows): the installer end to end. Run from the repo root after build-installer.ps1:
-#   pwsh tests\windows_installer.ps1 -Setup dist\Bypass-Setup-<ver>.exe -Shots <folder>
+#   pwsh tests\windows_installer.ps1 -Setup dist\Netpoke-Setup-<ver>.exe -Shots <folder>
 # Installs silently, checks what a user would see (Start menu, Settings > Apps, PATH), drives
 # the installed app through its local API (real sessions, the Windows proxy setting, a killed
 # session and its restore), opens the real window and takes screenshots, upgrades in place,
 # then uninstalls and checks nothing is left behind.
-param([Parameter(Mandatory)] [string]$Setup, [string]$Shots = "$env:RUNNER_TEMP\shots")
+param([Parameter(Mandatory)] [string]$Setup, [string]$OldSetup, [string]$Shots = "$env:RUNNER_TEMP\shots")
 $ErrorActionPreference = 'Stop'
-$app = "$env:LOCALAPPDATA\Programs\bypass"
+$app = "$env:LOCALAPPDATA\Programs\netpoke"
 $inet = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B5B8C-3F0A-4C55-9C7E-6B9C2B1D7A41}_is1'
+$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A41C7E52-0D3B-4F86-8B19-5E2D90C6F7B3}_is1'
 New-Item -ItemType Directory -Force $Shots | Out-Null
 
 function Fail($msg) { Write-Host "FAIL: $msg"; exit 1 }
 function Step($msg) { Write-Host "`n=== $msg" }
 
-function Install-Bypass($tasks) {
+function Install-Netpoke($tasks) {
     $log = "$env:RUNNER_TEMP\setup-$(Get-Random).log"
     $p = Start-Process $Setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/TASKS=$tasks", "/LOG=$log" -Wait -PassThru
     if ($p.ExitCode -ne 0) { Get-Content $log -Tail 40; Fail "setup exited with $($p.ExitCode)" }
@@ -33,7 +33,7 @@ function Screenshot($name) {
 # ---------------------------------------------------------------- local API of the running app
 function Start-App {
     $out = "$env:RUNNER_TEMP\gui-$(Get-Random).txt"
-    $script:gui = Start-Process "$app\python\python.exe" -ArgumentList '-m', 'bypassd.gui', '--no-window' `
+    $script:gui = Start-Process "$app\python\python.exe" -ArgumentList '-m', 'netpoke.gui', '--no-window' `
         -WorkingDirectory $app -RedirectStandardOutput $out -RedirectStandardError "$out.err" -PassThru -WindowStyle Hidden
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep 0.5
@@ -45,7 +45,7 @@ function Start-App {
     $script:token = $url -replace '^.*#k=', ''
 }
 function Api($path, $body) {
-    $h = @{ 'X-Bypass-Token' = $script:token }
+    $h = @{ 'X-Netpoke-Token' = $script:token }
     if ($null -ne $body) {
         return Invoke-RestMethod -NoProxy -Uri "$script:base/api/$path" -Method Post -Headers $h `
             -ContentType 'application/json' -Body ($body | ConvertTo-Json -Compress)
@@ -64,23 +64,23 @@ function Wait-For($what, [scriptblock]$cond, $seconds = 60) {
 function Proxy-Server { (Get-ItemProperty $inet).ProxyServer }
 
 # ================================================================= install
-Step "Install (silent, with the bypass command)"
+Step "Install (silent, with the netpoke command)"
 $userProxyBefore = Get-ItemProperty $inet
-Install-Bypass 'cli'
-foreach ($f in 'python\pythonw.exe', 'python\python.exe', 'app\bypassd\gui\static\app.js', 'bypass.ico', 'unins000.exe') {
+Install-Netpoke 'cli'
+foreach ($f in 'python\pythonw.exe', 'python\python.exe', 'app\netpoke\gui\static\app.js', 'netpoke.ico', 'unins000.exe') {
     if (-not (Test-Path "$app\$f")) { Fail "missing $app\$f" }
 }
-$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Bypass.lnk"
+$lnk = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Netpoke.lnk"
 if (-not (Test-Path $lnk)) { Fail "no Start menu shortcut" }
 $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
 Write-Host "Start menu: $($sc.TargetPath) $($sc.Arguments)"
-if ($sc.TargetPath -notmatch 'pythonw\.exe$' -or $sc.Arguments -ne '-m bypassd.gui') { Fail "shortcut target" }
+if ($sc.TargetPath -notmatch 'pythonw\.exe$' -or $sc.Arguments -ne '-m netpoke.gui') { Fail "shortcut target" }
 $u = Get-ItemProperty $uninstKey -ErrorAction SilentlyContinue
-if (-not $u -or $u.DisplayName -ne 'Bypass') { Fail "no entry in Settings > Apps" }
+if (-not $u -or $u.DisplayName -ne 'Netpoke') { Fail "no entry in Settings > Apps" }
 Write-Host "Installed apps: $($u.DisplayName) $($u.DisplayVersion) by $($u.Publisher)"
-if ([Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'Programs\\bypass') { Fail "bypass command not on PATH" }
-& "$app\bypass.cmd" doctor
-if ($LASTEXITCODE -ne 0) { Fail "bypass doctor (the command line) failed" }
+if ([Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'Programs\\netpoke') { Fail "netpoke command not on PATH" }
+& "$app\netpoke.cmd" doctor
+if ($LASTEXITCODE -ne 0) { Fail "netpoke doctor (the command line) failed" }
 
 # ================================================================= the app, headless
 Step "App: state, checks, connection test"
@@ -98,7 +98,7 @@ $test = Wait-For 'connection test' { $j = (Api 'state').jobs.test; if ($j.result
 $test.sites | ForEach-Object { Write-Host "  $($_.label): ok=$($_.ok) method=$($_.method) $($_.text)" }
 if (-not ($test.sites | Where-Object { $_.host -eq 'example.com' -and $_.ok })) { Fail "connection test: example.com" }
 
-Step "App: a program through Bypass (only this app), Stop closes it"
+Step "App: a program through Netpoke (only this app), Stop closes it"
 $netapp = "$env:RUNNER_TEMP\netapp.py"
 @'
 import time, urllib.request
@@ -165,7 +165,7 @@ foreach ($e in 'intranet.example', 'portal.example.net', '*.portal.example.net')
 Api 'exclude-site' @{ site = 'late.example.net' } | Out-Null
 Wait-For 'a site excluded while on' { (Overrides) -contains 'late.example.net' } 15 | Out-Null
 $client = Start-Process $py -ArgumentList "`"$netapp`"" -PassThru -WindowStyle Hidden
-Wait-For 'the program goes through Bypass' { (Hold-Log) -match 'example\.com:443 -> ' } 40 | Out-Null
+Wait-For 'the program goes through Netpoke' { (Hold-Log) -match 'example\.com:443 -> ' } 40 | Out-Null
 $image = (Get-Process -Id $client.Id).Path
 Api 'exclude-app' @{ path = $image } | Out-Null
 $line = Wait-For 'the program is recognised and left alone' { (Hold-Log) -match 'excluded app' | Select-Object -First 1 } 40
@@ -210,7 +210,7 @@ $s = Wait-For 'failed' { $x = Session $sid; if ($x.phase -eq 'done') { $x } }
 Write-Host "  $($s.state.label): $($s.state.detail)"
 if ($s.state.level -ne 'failed') { Fail "a broken program should be reported as failed" }
 
-Step "App: Microsoft Store apps may reach Bypass (one elevated step), and Undo removes only ours"
+Step "App: Microsoft Store apps may reach Netpoke (one elevated step), and Undo removes only ours"
 $before = (CheckNetIsolation.exe LoopbackExempt -s | Select-String 'S-1-15-2').Count
 Write-Host "  exempted before: $before; Store apps: $(@(Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings' -ErrorAction SilentlyContinue).Count)"
 Api 'store-apps' @{ on = $true } | Out-Null
@@ -241,17 +241,17 @@ if ($files | Select-String -Pattern $env:USERNAME -SimpleMatch -List) { Fail "us
 if ($files | Select-String -Pattern 'PRIVATE KEY' -SimpleMatch -List) { Fail "a private key in the report" }
 
 Step "App: quit (as the installer does)"
-& "$app\python\python.exe" -m bypassd.gui --quit
+& "$app\python\python.exe" -m netpoke.gui --quit
 if (-not $script:gui.WaitForExit(30000)) { Fail "the app did not quit" }
 
 # ================================================================= the real window
 Step "Window: Start menu shortcut opens the app window"
 Start-Process $lnk
-$edge = Wait-For 'app window' { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bypassd\\gui-window' -and $_.CommandLine -match '--app=' } } 40
+$edge = Wait-For 'app window' { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'netpoke\\gui-window' -and $_.CommandLine -match '--app=' } } 40
 Write-Host "  window process: $($edge[0].Name)"
 Start-Sleep 8
 Screenshot '0-first-run'
-$inst = Get-Content "$env:LOCALAPPDATA\bypassd\gui-instance.json" | ConvertFrom-Json
+$inst = Get-Content "$env:LOCALAPPDATA\netpoke\gui-instance.json" | ConvertFrom-Json
 $script:base = "http://127.0.0.1:$($inst.port)"; $script:token = $inst.token
 Api 'prefs' @{ first_run_done = $true } | Out-Null; Start-Sleep 3
 Screenshot '1-off'
@@ -265,21 +265,21 @@ Start-Sleep 2
 Screenshot '3-on-dark'
 Api 'prefs' @{ theme = 'system' } | Out-Null
 
-Step "Window: closing it leaves Bypass on (icon by the clock); a second start opens it again"
-$windows = { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bypassd\\gui-window' -and $_.CommandLine -match '--app=' } }
+Step "Window: closing it leaves Netpoke on (icon by the clock); a second start opens it again"
+$windows = { Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'netpoke\\gui-window' -and $_.CommandLine -match '--app=' } }
 function Close-Window {
-    Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match '^Bypass' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+    Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match '^Netpoke' } | ForEach-Object { $_.CloseMainWindow() | Out-Null }
     Wait-For 'the window to close' { -not (& $windows) } 30 | Out-Null
 }
 Close-Window
 Start-Sleep 5
 Screenshot '4-closed-still-on'
-if ((Api 'state').power.state -ne 'on') { Fail "closing the window turned Bypass off" }
+if ((Api 'state').power.state -ne 'on') { Fail "closing the window turned Netpoke off" }
 if ((Proxy-Server) -notmatch '127\.0\.0\.1') { Fail "the proxy setting is gone after closing the window" }
 Start-Process $lnk
 Wait-For 'window again' $windows 40 | Out-Null
 Start-Sleep 5
-if (@(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'bypassd.gui' }).Count -ne 1) { Fail "a second app process" }
+if (@(Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'netpoke.gui' }).Count -ne 1) { Fail "a second app process" }
 Api 'power' @{ on = $false } | Out-Null
 Power 'off' | Out-Null
 Api 'unexclude' @{ site = 'library.example.edu' } | Out-Null
@@ -298,7 +298,7 @@ Api 'navigate' @{ view = 'home' } | Out-Null
 Api 'stop' @{ id = $sid } | Out-Null
 Wait-For 'test program stopped' { $x = Session $sid; if ($x.phase -eq 'done') { $x } } 90 | Out-Null
 
-Step "Window: Edge opens through Bypass while the user's Edge AND Bypass's own (Edge) window are open"
+Step "Window: Edge opens through Netpoke while the user's Edge AND Netpoke's own (Edge) window are open"
 Start-Process msedge -ArgumentList '--no-first-run', 'about:blank' | Out-Null      # the user's Edge
 Start-Sleep 6
 $r = Api 'start' @{ app_id = 'msedge'; args = 'https://example.com/' }
@@ -307,10 +307,10 @@ Write-Host "  asked first: $($r.text)"
 $r = Api 'start' @{ app_id = 'msedge'; args = 'https://example.com/'; restart = $true }
 if ($r.error) { Fail "start Edge: $($r.error)" }
 $sid = $r.session
-$s = Wait-For 'Edge connected through Bypass' { $x = Session $sid; if ($x.state.level -in 'connected', 'alternative') { $x } } 90
+$s = Wait-For 'Edge connected through Netpoke' { $x = Session $sid; if ($x.state.level -in 'connected', 'alternative') { $x } } 90
 Write-Host "  Edge: $($s.state.label), mode $($s.mode), $(($s.counts | ConvertTo-Json -Compress))"
-if (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bypassd\\gui-window' -and $_.CommandLine -match '--app=' })) {
-    Fail "restarting the user's Edge closed Bypass's own window"
+if (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'netpoke\\gui-window' -and $_.CommandLine -match '--app=' })) {
+    Fail "restarting the user's Edge closed Netpoke's own window"
 }
 Api 'stop' @{ id = $sid } | Out-Null
 $s = Wait-For 'Edge stopped' { $x = Session $sid; if ($x.phase -eq 'done') { $x } } 90
@@ -319,21 +319,21 @@ if ($s.state.level -ne 'stopped') { Fail "Edge stop: $($s.state.label)" }
 
 Step "Window: a second start reuses the running app"
 Start-Process $lnk; Start-Sleep 5
-$apps = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'bypassd.gui' }
+$apps = Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'netpoke.gui' }
 if (@($apps).Count -ne 1) { Fail "expected one app process, found $(@($apps).Count)" }
-& "$app\python\python.exe" -m bypassd.gui --quit
+& "$app\python\python.exe" -m netpoke.gui --quit
 Start-Sleep 3
-if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bypassd\\gui-window' }) { Fail "the window stayed open after quit" }
+if (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'netpoke\\gui-window' }) { Fail "the window stayed open after quit" }
 
-if (Test-Path "$env:LOCALAPPDATA\bypassd\gui-instance.json") { Fail "quit left the instance file" }
+if (Test-Path "$env:LOCALAPPDATA\netpoke\gui-instance.json") { Fail "quit left the instance file" }
 
 Step "Sign-in start: on, with only the icon; quitting restores the setting"
-Start-Process "$app\python\pythonw.exe" -ArgumentList '-m', 'bypassd.gui', '--background' -WorkingDirectory $app
-$inst = Wait-For 'the background app' { $i = Get-Content "$env:LOCALAPPDATA\bypassd\gui-instance.json" -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($i.port) { $i } }
+Start-Process "$app\python\pythonw.exe" -ArgumentList '-m', 'netpoke.gui', '--background' -WorkingDirectory $app
+$inst = Wait-For 'the background app' { $i = Get-Content "$env:LOCALAPPDATA\netpoke\gui-instance.json" -ErrorAction SilentlyContinue | ConvertFrom-Json; if ($i.port) { $i } }
 $script:base = "http://127.0.0.1:$($inst.port)"; $script:token = $inst.token
 Power 'on' | Out-Null
 if (& $windows) { Fail "a window opened at sign-in" }
-& "$app\python\python.exe" -m bypassd.gui --quit
+& "$app\python\python.exe" -m netpoke.gui --quit
 if ($LASTEXITCODE -ne 0) { Fail "the background app did not quit" }
 if ((Proxy-Server) -match '127\.0\.0\.1') { Fail "quit left the proxy setting" }
 
@@ -342,13 +342,13 @@ Start-Process $lnk
 Wait-For 'window' $windows 40 | Out-Null
 Start-Sleep 6
 Close-Window
-Wait-For 'the app to end' { -not (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'bypassd.gui' }) } 40 | Out-Null
+Wait-For 'the app to end' { -not (Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'netpoke.gui' }) } 40 | Out-Null
 
 # ================================================================= upgrade, uninstall, reinstall
 Step "Upgrade in place (install again over the running-free install)"
-& "$app\bypass.cmd" block keep.example | Out-Null
-Install-Bypass 'cli'
-if (-not (Select-String -Path "$env:APPDATA\bypassd\config.json" -Pattern 'keep.example' -SimpleMatch -Quiet)) { Fail "settings lost on upgrade" }
+& "$app\netpoke.cmd" block keep.example | Out-Null
+Install-Netpoke 'cli'
+if (-not (Select-String -Path "$env:APPDATA\netpoke\config.json" -Pattern 'keep.example' -SimpleMatch -Quiet)) { Fail "settings lost on upgrade" }
 
 Step "Uninstall (silent)"
 $p = Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
@@ -356,19 +356,43 @@ Start-Sleep 3
 if (Test-Path "$app\python") { Fail "program files left" }
 if (Test-Path $lnk) { Fail "Start menu shortcut left" }
 if (Test-Path $uninstKey) { Fail "Settings > Apps entry left" }
-if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Programs\\bypass') { Fail "PATH entry left" }
-if (Test-Path "$env:LOCALAPPDATA\bypassd") { Fail "working files (logs, runs) left" }
-if (-not (Test-Path "$env:APPDATA\bypassd\config.json")) { Fail "a silent uninstall should keep settings" }
+if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Programs\\netpoke') { Fail "PATH entry left" }
+if (Test-Path "$env:LOCALAPPDATA\netpoke") { Fail "working files (logs, runs) left" }
+if (-not (Test-Path "$env:APPDATA\netpoke\config.json")) { Fail "a silent uninstall should keep settings" }
 if ((Proxy-Server) -match '127\.0\.0\.1') { Fail "proxy setting left" }
 Write-Host "  uninstalled cleanly (settings kept)"
 
-Step "Reinstall without the bypass command, then uninstall"
-Install-Bypass ''
-if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Programs\\bypass') { Fail "PATH changed without the task" }
+Step "Reinstall without the netpoke command, then uninstall"
+Install-Netpoke ''
+if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Programs\\netpoke') { Fail "PATH changed without the task" }
 Start-App
 if ((Api 'state').version -ne $st.version) { Fail "reinstalled app does not answer" }
-& "$app\python\python.exe" -m bypassd.gui --quit
+& "$app\python\python.exe" -m netpoke.gui --quit
 Start-Process "$app\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait | Out-Null
 Start-Sleep 3
 if (Test-Path "$app\python") { Fail "second uninstall left files" }
+
+if ($OldSetup) {
+    Step "Installing over Bypass 0.9.2 (the old name) while it is on: it is removed, its settings are kept"
+    Remove-Item -Recurse -Force "$env:APPDATA\netpoke"
+    $before = Get-ItemProperty $inet
+    $oldApp = "$env:LOCALAPPDATA\Programs\bypass"
+    Start-Process $OldSetup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=cli' -Wait
+    & "$oldApp\bypass.cmd" exclude old.example | Out-Null
+    # On, with no window: the way it starts at sign-in.
+    Start-Process "$oldApp\python\pythonw.exe" -ArgumentList '-m', 'bypassd.gui', '--background' -WorkingDirectory $oldApp
+    Wait-For 'the old version to be on' { (Proxy-Server) -match '127\.0\.0\.1' } | Out-Null
+    Install-Netpoke 'cli'
+    Wait-For 'the old version to be gone' { -not (Test-Path "$oldApp\python") } | Out-Null
+    $after = Get-ItemProperty $inet
+    if ($after.ProxyEnable -ne $before.ProxyEnable -or $after.ProxyServer -ne $before.ProxyServer) { Fail "the old version's proxy setting was left" }
+    if (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Bypass.lnk") { Fail "old Start menu shortcut left" }
+    if ([Environment]::GetEnvironmentVariable('Path', 'User') -match 'Programs\\bypass') { Fail "old PATH entry left" }
+    if ([Environment]::GetEnvironmentVariable('Path', 'User') -notmatch 'Programs\\netpoke') { Fail "new PATH entry missing" }
+    if (-not (Select-String -Path "$env:APPDATA\netpoke\config.json" -Pattern 'old.example' -SimpleMatch -Quiet)) { Fail "old settings not taken over" }
+    Start-App
+    if ((Api 'state').version -ne $st.version) { Fail "the new app does not answer" }
+    & "$app\python\python.exe" -m netpoke.gui --quit
+    Write-Host "  replaced cleanly"
+}
 Write-Host "`nALL INSTALLER CHECKS PASSED"

@@ -1,4 +1,4 @@
-"""Draws the Bypass icon (the same shape as bypassd/gui/static/icon.svg) and writes it as a
+"""Draws the Netpoke icon (the same shape as netpoke/gui/static/icon.svg) and writes it as a
 Windows .ico with 16-256 px images. Standard library only, so it runs anywhere the build runs.
 
     python make_icon.py out.ico
@@ -135,4 +135,4 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--tray"]:
         tray_icons(sys.argv[2])
         sys.exit(0)
-    main(sys.argv[1] if len(sys.argv) > 1 else "bypass.ico")
+    main(sys.argv[1] if len(sys.argv) > 1 else "netpoke.ico")

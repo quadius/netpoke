@@ -1,4 +1,4 @@
-"""The desktop app (bypassd.gui): log-based status, error wording, sessions run as real bypass
+"""The desktop app (netpoke.gui): log-based status, error wording, sessions run as real netpoke
 commands, the local API and its access checks, and the Stop path. Runs on any OS; the real
 connection used is a local test server (no internet)."""
 import json
@@ -16,11 +16,11 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import winlaunch  # noqa: E402
-from bypassd.gui import catalog, checks, sessions  # noqa: E402
-from bypassd.gui.prefs import Prefs  # noqa: E402
-from bypassd.gui.server import App, serve, split_args  # noqa: E402
-from bypassd.sessionlink import Link, read_status  # noqa: E402
+from netpoke import winlaunch  # noqa: E402
+from netpoke.gui import catalog, checks, sessions  # noqa: E402
+from netpoke.gui.prefs import Prefs  # noqa: E402
+from netpoke.gui.server import App, serve, split_args  # noqa: E402
+from netpoke.sessionlink import Link, read_status  # noqa: E402
 
 from test_windows import USER_SETTING, FakeReg, RunReg  # noqa: E402
 
@@ -39,9 +39,9 @@ class Clock:
 
 def test_status_waits_for_real_connections():
     w = sessions.LogWatch(clock=Clock())
-    w.feed("12:00:00 [bypassd] proxy on 127.0.0.1:5000 (SOCKS5 and HTTP)\n")
+    w.feed("12:00:00 [netpoke] proxy on 127.0.0.1:5000 (SOCKS5 and HTTP)\n")
     assert w.state("Steam", 5)[0] == "checking"       # a started program is not "connected"
-    w.feed("12:00:01 [bypassd] example.com:443 -> passthrough (no rule)\n")
+    w.feed("12:00:01 [netpoke] example.com:443 -> passthrough (no rule)\n")
     level, label, _ = w.state("Steam", 5)
     assert (level, label) == ("connected", "Connected")
 
@@ -49,11 +49,11 @@ def test_status_waits_for_real_connections():
 def test_status_alternative_and_problems():
     clock = Clock()
     w = sessions.LogWatch(clock=clock)
-    w.feed("12:00:01 [bypassd] store.steampowered.com:443 -> split (raced tcp1, 0.30s)\n"
-           "12:00:02 [bypassd] store.steampowered.com:443 -> split now uses tls1\n")
+    w.feed("12:00:01 [netpoke] store.steampowered.com:443 -> split (raced tcp1, 0.30s)\n"
+           "12:00:02 [netpoke] store.steampowered.com:443 -> split now uses tls1\n")
     assert w.counts == {"alternative": 1}             # "now uses" is not a second connection
     assert w.state("Steam", 5)[1] == "Using an alternative connection"
-    w.feed("".join(f"12:00:0{i} [bypassd] x{i}.example:443 unreachable: every split attempt was reset\n"
+    w.feed("".join(f"12:00:0{i} [netpoke] x{i}.example:443 unreachable: every split attempt was reset\n"
                    for i in range(4)))
     assert w.state("Steam", 5)[0] == "problem"
     clock.t += 600                                    # failures age out of the window
@@ -62,7 +62,7 @@ def test_status_alternative_and_problems():
 
 def test_status_partial_lines_and_hint():
     w = sessions.LogWatch(clock=Clock())
-    w.feed("12:00:01 [bypassd] a.com:443 -> tun")
+    w.feed("12:00:01 [netpoke] a.com:443 -> tun")
     assert not w.counts
     w.feed("nel via tor (rule)\n")
     assert w.counts == {"tor": 1}
@@ -72,27 +72,27 @@ def test_status_partial_lines_and_hint():
 
 def test_relay_refused_counts_as_failure():
     w = sessions.LogWatch(clock=Clock())
-    w.feed("12:00:01 [bypassd] dmx.upc.ubisoft.com: relay refused: the upstream certificate is not valid\n")
+    w.feed("12:00:01 [netpoke] dmx.upc.ubisoft.com: relay refused: the upstream certificate is not valid\n")
     assert w.failed == 1
 
 
 # ---------------------------------------------------------------------------- errors
 
 def test_last_message_skips_routine_lines():
-    out = ("bypass: starting steam.exe - the Windows proxy setting is on until it closes\n"
-           "bypass: Steam is already open outside bypass (it starts with Windows by default),\n"
+    out = ("netpoke: starting steam.exe - the Windows proxy setting is on until it closes\n"
+           "netpoke: Steam is already open outside netpoke (it starts with Windows by default),\n"
            "        so a new window would only reconnect to it. Either:\n"
-           "bypass: details in C:\\x\\proxy.log\n")
+           "netpoke: details in C:\\x\\proxy.log\n")
     msg = sessions.last_message(out)
-    assert msg.startswith("Steam is already open outside bypass")
+    assert msg.startswith("Steam is already open outside netpoke")
     p = sessions.explain(msg, "Steam")
     assert p["action"] == "restart"
 
 
 def test_explain_hides_command_line_advice():
-    p = sessions.explain("something odd happened; run: bypass relay --repair", "App")
-    assert "bypass relay" not in p["text"]
-    assert sessions.explain("", "Roblox")["text"].startswith("Bypass stopped unexpectedly")
+    p = sessions.explain("something odd happened; run: netpoke relay --repair", "App")
+    assert "netpoke relay" not in p["text"]
+    assert sessions.explain("", "Roblox")["text"].startswith("Netpoke stopped unexpectedly")
 
 
 # ---------------------------------------------------------------------------- prefs, args, paths
@@ -209,7 +209,7 @@ def test_leftover_and_restore(tmp_path):
 # ---------------------------------------------------------------------------- link file
 
 def test_link_inactive_without_env(monkeypatch, tmp_path):
-    monkeypatch.delenv("BYPASSD_SESSION_STATUS", raising=False)
+    monkeypatch.delenv("NETPOKE_SESSION_STATUS", raising=False)
     link = Link.from_env()
     link.update(phase="x")
     assert not link.active and not link.stop_requested()
@@ -223,7 +223,7 @@ def test_link_inactive_without_env(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------- real sessions
 
 class Upstream:
-    """A local plain TCP server the test app talks to through bypass."""
+    """A local plain TCP server the test app talks to through netpoke."""
 
     def __init__(self):
         self.s = socket.socket()
@@ -264,8 +264,8 @@ for _ in range(600):
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_STATE", str(tmp_path / "state"))
-    monkeypatch.setenv("BYPASSD_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    monkeypatch.setenv("NETPOKE_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("NETPOKE_CONFIG", str(tmp_path / "cfg" / "config.json"))
     app = tmp_path / "netapp.py"
     app.write_text(APP)
     return tmp_path, str(app)
@@ -331,7 +331,7 @@ def test_sessions_survive_an_app_restart(env):
 def _req(port, path, token=None, body=None, host=None, ctype="application/json"):
     headers = {}
     if token:
-        headers["X-Bypass-Token"] = token
+        headers["X-Netpoke-Token"] = token
     if host:
         headers["Host"] = host
     data = None
@@ -509,7 +509,7 @@ def test_an_app_that_is_open_already_asks_to_restart(server, tmp_path):
     assert r["session"] and started[0]["restart"]
 
 
-def test_hints_for_ubisoft_and_apps_around_bypass(server):
+def test_hints_for_ubisoft_and_apps_around_netpoke(server):
     a, port, token, _ = server
     a.relay_state = lambda: {"sites": [], "status": "off"}
     d = {"name": "All apps", "phase": "running", "failed_hosts": ["dmx.upc.ubisoft.com"],
@@ -521,18 +521,18 @@ def test_hints_for_ubisoft_and_apps_around_bypass(server):
     assert len(a.hints(d)) == 1                       # the fix is on: no suggestion
 
 
-def test_apps_around_bypass_leave_out_windows_itself(tmp_path):
+def test_apps_around_netpoke_leave_out_windows_itself(tmp_path):
     f = tmp_path / "connections.txt"
     f.write_text("10:00:00  msedge.exe (1)  1.2.3.4:443  ESTABLISHED  v4\n"
                  "10:00:00  svchost.exe (2)  1.2.3.4:443  ESTABLISHED  v4\n"
                  "10:00:00  pid 3 (3)  1.2.3.4:443  ESTABLISHED  v4\n"
                  "10:00:01  msedge.exe (1)  1.2.3.5:443  ESTABLISHED  v4\n"
                  "10:00:01  Discord.exe (9)  1.2.3.6:443  ESTABLISHED  v4\n")
-    assert sessions.around_bypass(str(f)) == ["Edge", "Discord"]
+    assert sessions.around_netpoke(str(f)) == ["Edge", "Discord"]
 
 
 def test_icon_png_encoding():
-    from bypassd.gui import icons
+    from netpoke.gui import icons
     bgra = bytes([255, 0, 0, 255]) * 4                # 2x2 blue, opaque
     rows = icons.bgra_to_rgba_rows(bgra, 2, 2)
     assert rows[0] == bytes([0, 0, 255, 255]) * 2
@@ -555,7 +555,7 @@ def test_under_all_apps_a_windows_proxy_app_just_opens(server, tmp_path, monkeyp
     prog = tmp_path / ("steam.exe" if IS_WINDOWS else "steam")
     prog.write_text("x")
     prog.chmod(0o755)
-    monkeypatch.setattr("bypassd.gui.catalog.describe", lambda name, path, force=False:
+    monkeypatch.setattr("netpoke.gui.catalog.describe", lambda name, path, force=False:
                         {"scope": "system", "scope_text": "uses the Windows proxy setting"})
     a.prefs.allow_system(catalog.app_key(str(prog)))
     try:
@@ -567,12 +567,12 @@ def test_under_all_apps_a_windows_proxy_app_just_opens(server, tmp_path, monkeyp
 
 def test_a_connection_that_failed_after_routing_is_not_a_success():
     w = sessions.LogWatch(clock=Clock())
-    w.feed("12:00:01 [bypassd] a.example:443 -> passthrough (no rule)\n"
-           "12:00:02 [bypassd] a.example:443 unreachable (ConnectionResetError)\n")
+    w.feed("12:00:01 [netpoke] a.example:443 -> passthrough (no rule)\n"
+           "12:00:02 [netpoke] a.example:443 unreachable (ConnectionResetError)\n")
     assert sum(w.counts.values()) == 0 and w.failed == 1
     level, label, _ = w.state("App", 5)
     assert level == "problem"                       # not "Connected"
-    w.feed("12:00:03 [bypassd] b.example:443 -> passthrough (no rule)\n")
+    w.feed("12:00:03 [netpoke] b.example:443 -> passthrough (no rule)\n")
     assert w.state("App", 5)[0] == "connected"
 
 
@@ -608,18 +608,18 @@ def test_no_internet_is_said_plainly():
     clock = Clock()
     w = sessions.LogWatch(clock=clock)
     for h in ("a.com", "b.com"):
-        w.feed(f"12:00:01 [bypassd] {h}:443 cannot resolve {h}\n")
+        w.feed(f"12:00:01 [netpoke] {h}:443 cannot resolve {h}\n")
     assert w.state("apps", 5)[0] == "checking"            # one or two dead names prove nothing
-    w.feed("12:00:01 [bypassd] c.com:443 cannot resolve c.com\n")
+    w.feed("12:00:01 [netpoke] c.com:443 cannot resolve c.com\n")
     assert w.state("apps", 5)[0] == "offline"
-    w.feed("12:00:02 [bypassd] d.com:443 -> passthrough (raced plain, 0.1s)\n")
+    w.feed("12:00:02 [netpoke] d.com:443 -> passthrough (raced plain, 0.1s)\n")
     assert w.state("apps", 5)[0] == "connected"
 
 
 def test_ubisoft_hint_when_the_network_forges_the_certificate(server):
     a, *_ = server
     w = sessions.LogWatch(clock=Clock())
-    w.feed("12:00:01 [bypassd] dmx.upc.ubisoft.com:443 -> passthrough (own CA plain, 4.2s) [intercepted: head8, plain]\n")
+    w.feed("12:00:01 [netpoke] dmx.upc.ubisoft.com:443 -> passthrough (own CA plain, 4.2s) [intercepted: head8, plain]\n")
     assert w.unverified_hosts() == ["dmx.upc.ubisoft.com"] and not w.failed_hosts()
     a.relay_state = lambda: {"sites": [], "status": "off"}
     hints = a.hints({"name": "All apps", "phase": "running", "unverified_hosts": w.unverified_hosts()})
@@ -684,7 +684,7 @@ def test_exclusions_through_the_api(server, tmp_path):
     assert cfg["exclude"] == {"sites": ["example.org"], "apps": []} and cfg["rules"]
 
 
-def test_closing_the_window_with_an_icon_leaves_bypass_on(tmp_path):
+def test_closing_the_window_with_an_icon_leaves_netpoke_on(tmp_path):
     a = App(str(tmp_path / "s"), str(tmp_path / "c.json"), str(tmp_path / "g.json"))
     ended = type("W", (), {"poll": lambda self: 0})()
     said = []
@@ -708,6 +708,6 @@ def test_tray_menu_offers_the_opposite(tmp_path):
 
 def test_page_uses_no_inline_styles_or_scripts():
     """The security policy blocks them silently: a style that is there but never applies."""
-    base = os.path.join(ROOT, "bypassd", "gui", "static")
+    base = os.path.join(ROOT, "netpoke", "gui", "static")
     js, html = open(os.path.join(base, "app.js")).read(), open(os.path.join(base, "index.html")).read()
     assert "style:" not in js and "style=" not in html and "<script>" not in html

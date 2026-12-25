@@ -10,18 +10,18 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install pytest
-      - run: python -m pytest -q tests/test_units.py tests/test_cli.py tests/test_windows.py tests/test_pkt.py tests/test_hops.py tests/test_relay.py tests/test_gui.py tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py
+      - run: python -m pytest -q tests/test_units.py tests/test_cli.py tests/test_windows.py tests/test_pkt.py tests/test_hops.py tests/test_relay.py tests/test_gui.py tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py tests/test_oldname.py
       - name: Build the bundles
         env:
-          BYPASS_EXCLUDE_SITES: ${{ vars.BYPASS_EXCLUDE_SITES }}   # optional: sites excluded from the start
+          NETPOKE_EXCLUDE_SITES: ${{ vars.NETPOKE_EXCLUDE_SITES }}   # optional: sites excluded from the start
         run: release/build-bundles.sh
       - uses: actions/upload-artifact@v4
         with:
           name: bundles
           retention-days: 14
           path: |
-            dist/bypass-linux.pyz
-            dist/bypass-windows.zip
+            dist/netpoke-linux.pyz
+            dist/netpoke-windows.zip
 
   windows:
     runs-on: windows-latest
@@ -31,15 +31,15 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install pytest .
       - name: Unit tests (fake registry)
-        run: python -m pytest -q tests/test_windows.py tests/test_pkt.py tests/test_relay.py tests/test_gui.py tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py
-      - name: bypass help / doctor
+        run: python -m pytest -q tests/test_windows.py tests/test_pkt.py tests/test_relay.py tests/test_gui.py tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py tests/test_oldname.py
+      - name: netpoke help / doctor
         run: |
-          bypass help
-          bypass doctor
+          netpoke help
+          netpoke doctor
       - name: Live - env mode (curl uses HTTPS_PROXY)
         shell: pwsh
         run: |
-          bypass -v curl.exe -s -o NUL -w "%{http_code}`n" https://example.com/
+          netpoke -v curl.exe -s -o NUL -w "%{http_code}`n" https://example.com/
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Live - system mode (Windows proxy setting is used, then restored)
         shell: pwsh
@@ -49,30 +49,30 @@ jobs:
           $probe = '$k = Get-ItemProperty ''' + $key + '''; Write-Output "during: $($k.ProxyEnable) $($k.ProxyServer)"; ' +
                    '$r = Invoke-WebRequest -UseBasicParsing https://example.com/ -Proxy ([System.Net.WebRequest]::GetSystemWebProxy().GetProxy(''https://example.com/'')); ' +
                    'Write-Output "status: $($r.StatusCode)"; if ($r.StatusCode -ne 200) { exit 1 }'
-          bypass --system powershell.exe -NoProfile -Command $probe
+          netpoke --system powershell.exe -NoProfile -Command $probe
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $after = (Get-ItemProperty $key).ProxyEnable
           Write-Output "ProxyEnable before=$before after=$after"
           if ($before -ne $after) { exit 1 }
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt")
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           $log
           if (-not ($log -match 'example.com:443')) { Write-Output "proxy did not see the request"; exit 1 }
       - name: Force the split for example.com (the CI network blocks nothing)
-        run: bypass block example.com --split
+        run: netpoke block example.com --split
       - name: Live - real Chrome, flag mode, split
         shell: pwsh
         run: |
-          bypass chrome --headless=new --disable-gpu --no-first-run --dump-dom https://example.com/ | Select-String -SimpleMatch "Example Domain"
+          netpoke chrome --headless=new --disable-gpu --no-first-run --dump-dom https://example.com/ | Select-String -SimpleMatch "Example Domain"
           if (-not $?) { Write-Output "Chrome did not load the page"; exit 1 }
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt")
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           $log
           if (-not ($log -match 'example.com:443 -> split')) { Write-Output "Chrome traffic did not take the split path"; exit 1 }
       - name: Live - real Firefox, Windows proxy setting, split
         shell: pwsh
         run: |
           $shot = "$env:RUNNER_TEMP\ff.png"
-          bypass firefox --headless --no-remote --screenshot $shot https://example.com/
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt")
+          netpoke firefox --headless --no-remote --screenshot $shot https://example.com/
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           $log
           if (-not (Test-Path $shot)) { Write-Output "no screenshot"; exit 1 }
           if (-not ($log -match 'example.com:443 -> split')) { Write-Output "Firefox traffic did not take the split path"; exit 1 }
@@ -86,19 +86,19 @@ jobs:
           Start-Sleep 2
           Add-Content -Path "$env:WINDIR\System32\drivers\etc\hosts" -Value "`n127.0.0.2 example.com"
           ipconfig /flushdns | Out-Null
-          # 1) without bypass the "network" now blocks example.com
-          curl.exe -s -o NUL -m 10 -w "without bypass: %{http_code} (curl exit follows)`n" https://example.com/; Write-Output "curl exit: $LASTEXITCODE"
+          # 1) without netpoke the "network" now blocks example.com
+          curl.exe -s -o NUL -m 10 -w "without netpoke: %{http_code} (curl exit follows)`n" https://example.com/; Write-Output "curl exit: $LASTEXITCODE"
           if ($LASTEXITCODE -eq 0) { Write-Output "the simulated filter did not block"; exit 1 }
-          # 2) bypass decides by itself: no forced rule, a normal (auto) entry
-          bypass unblock example.com
-          bypass block example.com
-          bypass curl.exe -s -o NUL -w "with bypass (curl): %{http_code}`n" https://example.com/
+          # 2) netpoke decides by itself: no forced rule, a normal (auto) entry
+          netpoke unblock example.com
+          netpoke block example.com
+          netpoke curl.exe -s -o NUL -w "with netpoke (curl): %{http_code}`n" https://example.com/
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt"); $log
-          if (-not ($log -match 'example.com:443 -> split \(raced ')) { Write-Output "bypass did not choose the split by itself"; exit 1 }
-          bypass chrome --headless=new --disable-gpu --no-first-run --dump-dom https://example.com/ | Select-String -SimpleMatch "Example Domain"
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt"); $log
+          if (-not ($log -match 'example.com:443 -> split \(raced ')) { Write-Output "netpoke did not choose the split by itself"; exit 1 }
+          netpoke chrome --headless=new --disable-gpu --no-first-run --dump-dom https://example.com/ | Select-String -SimpleMatch "Example Domain"
           if (-not $?) { Write-Output "Chrome did not load the page through the simulated filter"; exit 1 }
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt")
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           $log | Select-String 'example.com'
           Get-Content "$env:RUNNER_TEMP\dpi.out"
           if (-not ((Get-Content "$env:RUNNER_TEMP\dpi.out") -match 'RESET')) { exit 1 }
@@ -106,13 +106,13 @@ jobs:
           # undo
           (Get-Content "$env:WINDIR\System32\drivers\etc\hosts") | Where-Object { $_ -notmatch '127.0.0.2 example.com' } | Set-Content "$env:WINDIR\System32\drivers\etc\hosts"
           Stop-Process -Id $dpi.Id -Force
-      - name: Live - real Steam client through bypass steam
+      - name: Live - real Steam client through netpoke steam
         shell: pwsh
         run: |
           choco install steam -y --no-progress | Out-Null
-          $p = Start-Process -PassThru -NoNewWindow bypass -ArgumentList 'steam','-silent' -RedirectStandardError "$env:RUNNER_TEMP\steam-bypass.err"
+          $p = Start-Process -PassThru -NoNewWindow netpoke -ArgumentList 'steam','-silent' -RedirectStandardError "$env:RUNNER_TEMP\steam-netpoke.err"
           Start-Sleep -Seconds 150
-          $logfile = Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt"
+          $logfile = Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt"
           $log = Get-Content $logfile
           $log | Select-Object -First 40
           $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
@@ -120,7 +120,7 @@ jobs:
           Get-Process steam*, steamwebhelper* -ErrorAction SilentlyContinue | Format-Table Name, Id
           Stop-Process -Name steamwebhelper, steam -Force -ErrorAction SilentlyContinue
           $p.WaitForExit(60000) | Out-Null
-          Get-Content "$env:RUNNER_TEMP\steam-bypass.err"
+          Get-Content "$env:RUNNER_TEMP\steam-netpoke.err"
           $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
           Write-Output "after Steam: ProxyEnable=$($k.ProxyEnable)"
           $run = Split-Path $logfile
@@ -128,65 +128,65 @@ jobs:
           Get-Content "$run\connections.txt" -ErrorAction SilentlyContinue
           if (-not ($log -match '(steampowered|steamstatic|steamcontent|steamserver)\.[a-z]+:443 ->')) { Write-Output "Steam traffic did not reach the proxy"; exit 1 }
           if ($k.ProxyEnable -ne 0) { Write-Output "proxy setting not restored"; exit 1 }
-      - name: Steam already running - bypass --restart steam closes it cleanly and reopens it
+      - name: Steam already running - netpoke --restart steam closes it cleanly and reopens it
         shell: pwsh
         run: |
           $steam = "${env:ProgramFiles(x86)}\Steam\steam.exe"
           Start-Process $steam -ArgumentList '-silent'
           for ($i = 0; $i -lt 30 -and -not (Get-Process steam -ErrorAction SilentlyContinue); $i++) { Start-Sleep 2 }
           Start-Sleep 45   # let Steam finish starting (and any self-update) before asking it to exit
-          bypass steam -silent 2>&1 | Select-Object -First 5
+          netpoke steam -silent 2>&1 | Select-Object -First 5
           Write-Output "without --restart: exit $LASTEXITCODE (expected 1, with advice)"
-          $p = Start-Process -PassThru -NoNewWindow bypass -ArgumentList '--restart','steam','-silent' -RedirectStandardError "$env:RUNNER_TEMP\restart.err"
+          $p = Start-Process -PassThru -NoNewWindow netpoke -ArgumentList '--restart','steam','-silent' -RedirectStandardError "$env:RUNNER_TEMP\restart.err"
           Start-Sleep -Seconds 150
           Get-Content "$env:RUNNER_TEMP\restart.err"
           Get-Process steam*, steamwebhelper* -ErrorAction SilentlyContinue | Format-Table Name, Id, StartTime
           Get-Content "${env:ProgramFiles(x86)}\Steam\logs\bootstrap_log.txt" -Tail 15 -ErrorAction SilentlyContinue
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt")
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           Stop-Process -Name steamwebhelper, steam -Force -ErrorAction SilentlyContinue
           $p.WaitForExit(60000) | Out-Null
           if (-not ((Get-Content "$env:RUNNER_TEMP\restart.err") -match 'asking the open Steam to exit')) { exit 1 }
           if (-not ($log -match '(steampowered|steamstatic|steamcontent|steamserver)\.[a-z]+:443 ->')) { Write-Output "restarted Steam did not use the proxy"; exit 1 }
           exit 0   # the deliberate refusal above left $LASTEXITCODE at 1
-      - name: bypass autostart steam / --off
+      - name: netpoke autostart steam / --off
         shell: pwsh
         run: |
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           $before = (Get-ItemProperty $run -ErrorAction SilentlyContinue).Steam
-          bypass autostart steam
+          netpoke autostart steam
           $during = Get-ItemProperty $run
-          Write-Output "before: $before`nduring: bypass-steam=$($during.'bypass-steam') Steam=$($during.Steam)"
-          if (-not ($during.'bypass-steam' -match 'bypassd steam -silent')) { exit 1 }
+          Write-Output "before: $before`nduring: netpoke-steam=$($during.'netpoke-steam') Steam=$($during.Steam)"
+          if (-not ($during.'netpoke-steam' -match 'netpoke steam -silent')) { exit 1 }
           if ($during.Steam) { Write-Output "Steam's own entry was not set aside"; exit 1 }
-          bypass doctor | Select-String 'Autostart'
-          bypass autostart --off
+          netpoke doctor | Select-String 'Autostart'
+          netpoke autostart --off
           $after = (Get-ItemProperty $run -ErrorAction SilentlyContinue).Steam
           Write-Output "after: $after"
           if ($after -ne $before) { exit 1 }
-      - name: bypass report
+      - name: netpoke report
         shell: pwsh
         run: |
-          bypass report
+          netpoke report
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $zip = Get-ChildItem "$env:LOCALAPPDATA\bypassd\reports\*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1
+          $zip = Get-ChildItem "$env:LOCALAPPDATA\netpoke\reports\*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1
           Expand-Archive $zip.FullName -DestinationPath "$env:RUNNER_TEMP\report"
           Get-ChildItem -Recurse "$env:RUNNER_TEMP\report" | Select-Object FullName, Length
-          Get-Content "$env:RUNNER_TEMP\report\bypass-report\system.json"
+          Get-Content "$env:RUNNER_TEMP\report\netpoke-report\system.json"
           $leak = Get-ChildItem -Recurse -File "$env:RUNNER_TEMP\report" | Select-String -Pattern $env:USERNAME -SimpleMatch
           if ($leak) { $leak | Select-Object -First 5; Write-Output "user name left in the report"; exit 1 }
       - name: Relay for an intercepted site (Ubisoft DMX) - Windows trusts it only for that site
         shell: pwsh
         env:
-          BYPASSD_CERT_STORE: machine   # CI: no one can click the CurrentUser confirmation dialog
+          NETPOKE_CERT_STORE: machine   # CI: no one can click the CurrentUser confirmation dialog
         run: |
-          bypass block dmx.upc.ubisoft.com --relay
+          netpoke block dmx.upc.ubisoft.com --relay
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          bypass relay
-          $sd = "$env:LOCALAPPDATA\bypassd"
+          netpoke relay
+          $sd = "$env:LOCALAPPDATA\netpoke"
           $thumb = (Get-Content "$sd\relay.json" | ConvertFrom-Json).thumbprint
           if (-not (Test-Path "Cert:\LocalMachine\Root\$thumb")) { Write-Output "CA not in the store"; exit 1 }
           # A leaf for another site, signed by the same CA: Windows must refuse it (name constraints).
-          python -c "import sys; from bypassd import x509lite as x; ca=open(sys.argv[1]+'/ca/ca.crt').read(); k=open(sys.argv[1]+'/ca/ca.key').read(); c,_=x.make_leaf('www.google.com', ca, k); open(sys.argv[2],'w').write(c)" $sd "$env:RUNNER_TEMP\evil.crt"
+          python -c "import sys; from netpoke import x509lite as x; ca=open(sys.argv[1]+'/ca/ca.crt').read(); k=open(sys.argv[1]+'/ca/ca.key').read(); c,_=x.make_leaf('www.google.com', ca, k); open(sys.argv[2],'w').write(c)" $sd "$env:RUNNER_TEMP\evil.crt"
           function Check($path, $revocation) {
             $c = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($path)
             $ch = [System.Security.Cryptography.X509Certificates.X509Chain]::new()
@@ -198,16 +198,16 @@ jobs:
           }
           $good = Check "$sd\leaves\dmx.upc.ubisoft.com.v2.crt" 'NoCheck'
           $evil = Check "$env:RUNNER_TEMP\evil.crt" 'NoCheck'
-          $crl = Start-Process -PassThru -NoNewWindow python -ArgumentList '-m', 'bypassd.winrelay', 'serve', $sd
+          $crl = Start-Process -PassThru -NoNewWindow python -ArgumentList '-m', 'netpoke.winrelay', 'serve', $sd
           Start-Sleep 2
           $revok = Check "$sd\leaves\dmx.upc.ubisoft.com.v2.crt" 'Online'   # CRL on http://127.0.0.1:<port>/
           Stop-Process -Id $crl.Id -Force
-          certutil -urlcache bypass-relay delete | Out-Null   # the next check must fetch it from bypass itself
+          certutil -urlcache netpoke-relay delete | Out-Null   # the next check must fetch it from netpoke itself
           if (-not $good) { Write-Output "Windows does not accept the relay leaf"; exit 1 }
           if ($evil) { Write-Output "Windows accepted a leaf outside the name constraints"; exit 1 }
           if (-not $revok) { Write-Output "Windows cannot check the relay leaf's revocation"; exit 1 }
-          # End to end: Windows' curl (Schannel, revocation checks ON) -> bypass -> relay -> real DMX
-          bypass -v "$env:WINDIR\System32\curl.exe" -sv -m 20 https://dmx.upc.ubisoft.com/ 2>&1 | Select-Object -Last 25
+          # End to end: Windows' curl (Schannel, revocation checks ON) -> netpoke -> relay -> real DMX
+          netpoke -v "$env:WINDIR\System32\curl.exe" -sv -m 20 https://dmx.upc.ubisoft.com/ 2>&1 | Select-Object -Last 25
           $code = $LASTEXITCODE
           Write-Output "curl exit (52/56 = server closed after TLS, fine; 35/60 = TLS failed): $code"
           $log = Get-Content (Get-Content "$sd\last-run.txt")
@@ -215,7 +215,7 @@ jobs:
           if (-not ($log -match 'dmx.upc.ubisoft.com: local TLS up')) { Write-Output "relay did not run"; exit 1 }
           if ($log -match 'relay refused|untrusted-cert') { Write-Output "relay or app refused"; exit 1 }
           if ($code -eq 35 -or $code -eq 60) { exit 1 }
-          bypass relay --off
+          netpoke relay --off
           if (Test-Path "Cert:\LocalMachine\Root\$thumb") { Write-Output "CA left in the store"; exit 1 }
           exit 0
       - uses: actions/upload-artifact@v4
@@ -224,14 +224,14 @@ jobs:
           name: windows-report
           retention-days: 7
           path: ${{ runner.temp }}/report
-      - name: Live - real Roblox installer and player through bypass
+      - name: Live - real Roblox installer and player through netpoke
         shell: pwsh
         run: |
           $inst = "$env:RUNNER_TEMP\RobloxPlayerInstaller.exe"
           Invoke-WebRequest -UseBasicParsing https://www.roblox.com/download/client -OutFile $inst
-          $state = "$env:LOCALAPPDATA\bypassd"
+          $state = "$env:LOCALAPPDATA\netpoke"
           # 1) the installer, through the Windows proxy setting
-          $p = Start-Process -PassThru -NoNewWindow bypass -ArgumentList '--system', $inst
+          $p = Start-Process -PassThru -NoNewWindow netpoke -ArgumentList '--system', $inst
           for ($i = 0; $i -lt 60 -and -not (Get-ChildItem "$env:LOCALAPPDATA\Roblox\Versions\*\RobloxPlayerBeta.exe", "$env:ProgramFiles\Roblox\Versions\*\RobloxPlayerBeta.exe" -ErrorAction SilentlyContinue); $i++) { Start-Sleep 5 }
           Start-Sleep 20
           Write-Output "--- where did Roblox go?"
@@ -244,21 +244,21 @@ jobs:
           $log1 | Select-String 'roblox|rbxcdn' | Select-Object -First 15
           Get-ChildItem "$env:LOCALAPPDATA\Roblox\Versions\*\RobloxPlayerBeta.exe" -ErrorAction SilentlyContinue | Select-Object FullName
           # 2) the installed player, through the preset
-          bypass doctor
-          $p = Start-Process -PassThru -NoNewWindow bypass -ArgumentList '-v', 'roblox' -RedirectStandardError "$env:RUNNER_TEMP\roblox-bypass.err"
+          netpoke doctor
+          $p = Start-Process -PassThru -NoNewWindow netpoke -ArgumentList '-v', 'roblox' -RedirectStandardError "$env:RUNNER_TEMP\roblox-netpoke.err"
           for ($i = 0; $i -lt 12 -and -not $p.HasExited; $i++) { Start-Sleep 5 }
-          Write-Output "bypass roblox exited: $($p.HasExited) code: $(if ($p.HasExited) { $p.ExitCode })"
-          Get-Content "$env:RUNNER_TEMP\roblox-bypass.err" -ErrorAction SilentlyContinue | Select-Object -First 40
-          Write-Output "--- control: the same player started WITHOUT bypass"
+          Write-Output "netpoke roblox exited: $($p.HasExited) code: $(if ($p.HasExited) { $p.ExitCode })"
+          Get-Content "$env:RUNNER_TEMP\roblox-netpoke.err" -ErrorAction SilentlyContinue | Select-Object -First 40
+          Write-Output "--- control: the same player started WITHOUT netpoke"
           $exe = (Get-ChildItem "$env:ProgramFiles\Roblox\Versions\*\RobloxPlayerBeta.exe" | Select-Object -First 1).FullName
           $c = Start-Process -PassThru $exe -ArgumentList '-app'
           for ($i = 0; $i -lt 6 -and -not $c.HasExited; $i++) { Start-Sleep 5 }
-          Write-Output "without bypass: exited=$($c.HasExited) code=$(if ($c.HasExited) { $c.ExitCode })"
+          Write-Output "without netpoke: exited=$($c.HasExited) code=$(if ($c.HasExited) { $c.ExitCode })"
           Stop-Process -Name RobloxPlayerBeta -Force -ErrorAction SilentlyContinue
           Get-ChildItem "$env:LOCALAPPDATA\Roblox\logs" | Sort-Object LastWriteTime | Select-Object -Last 4 Name, Length
           $rl = Get-ChildItem "$env:LOCALAPPDATA\Roblox\logs\*.log" | Where-Object Name -notmatch 'Installer' | Sort-Object LastWriteTime | Select-Object -Last 1
           if ($rl) { Write-Output "--- $($rl.Name)"; Get-Content $rl.FullName | Select-Object -Last 30 }
-          $log2 = Get-Content "$env:RUNNER_TEMP\roblox-bypass.err" -ErrorAction SilentlyContinue
+          $log2 = Get-Content "$env:RUNNER_TEMP\roblox-netpoke.err" -ErrorAction SilentlyContinue
           $k = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
           Write-Output "during Roblox: ProxyEnable=$($k.ProxyEnable) ProxyServer=$($k.ProxyServer)"
           Get-Process Roblox* -ErrorAction SilentlyContinue | Format-Table Name, Id
@@ -269,7 +269,7 @@ jobs:
           Write-Output "after Roblox: ProxyEnable=$($k.ProxyEnable)"
           if (-not ($log1 -match '(roblox|rbxcdn)\.com:443 ->')) { Write-Output "installer traffic did not reach the proxy"; exit 1 }
           if ($c.HasExited -and $c.ExitCode -ne 0) {
-            Write-Output "The Roblox player crashes on this VM even without bypass (code $($c.ExitCode)); player step not checkable here."
+            Write-Output "The Roblox player crashes on this VM even without netpoke (code $($c.ExitCode)); player step not checkable here."
           } elseif (-not ($log2 -match 'roblox\.com:443 ->')) { Write-Output "Roblox player traffic did not reach the proxy"; exit 1 }
           if ($k.ProxyEnable -ne 0) { Write-Output "proxy setting not restored"; exit 1 }
 
@@ -279,40 +279,40 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: {name: bundles}
-      - name: Install from bypass-windows.zip with Install.cmd (no Python on PATH needed)
+      - name: Install from netpoke-windows.zip with Install.cmd (no Python on PATH needed)
         shell: pwsh
         run: |
-          Expand-Archive bypass-windows.zip -DestinationPath "$env:RUNNER_TEMP\bw"
-          cmd /c "echo.| `"$env:RUNNER_TEMP\bw\bypass\Install.cmd`""
+          Expand-Archive netpoke-windows.zip -DestinationPath "$env:RUNNER_TEMP\bw"
+          cmd /c "echo.| `"$env:RUNNER_TEMP\bw\netpoke\Install.cmd`""
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\bypass" | Select-Object Name
-          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\bypass\Bypass on.lnk")) { exit 1 }
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\netpoke" | Select-Object Name
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\netpoke\Netpoke on.lnk")) { exit 1 }
           $p = [Environment]::GetEnvironmentVariable('Path', 'User')
           Write-Output "user PATH: $p"
-          if (-not ($p -match 'Programs\\bypass')) { exit 1 }
-      - name: Use the installed bypass from a new shell
+          if (-not ($p -match 'Programs\\netpoke')) { exit 1 }
+      - name: Use the installed netpoke from a new shell
         shell: pwsh
         run: |
           $env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
-          (Get-Command bypass).Source
-          bypass doctor
-          bypass block example.com --split
-          bypass curl.exe -s -o NUL -w "HTTP %{http_code}" https://example.com/
+          (Get-Command netpoke).Source
+          netpoke doctor
+          netpoke block example.com --split
+          netpoke curl.exe -s -o NUL -w "HTTP %{http_code}" https://example.com/
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\bypassd\last-run.txt"); $log
+          $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt"); $log
           if (-not ($log -match 'example.com:443 -> split')) { exit 1 }
           $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
-          bypass --system powershell.exe -NoProfile -Command "Get-ItemProperty '$k\RunOnce' | Select-Object bypassd-restore-proxy | Format-List"
-          $r = (Get-ItemProperty "$k\RunOnce" -ErrorAction SilentlyContinue).'bypassd-restore-proxy'
+          netpoke --system powershell.exe -NoProfile -Command "Get-ItemProperty '$k\RunOnce' | Select-Object netpoke-restore-proxy | Format-List"
+          $r = (Get-ItemProperty "$k\RunOnce" -ErrorAction SilentlyContinue).'netpoke-restore-proxy'
           if ($r) { Write-Output "RunOnce entry was not removed"; exit 1 }
       - name: Uninstall
         shell: pwsh
         run: |
-          & "$env:LOCALAPPDATA\Programs\bypass\bypass.cmd" uninstall
-          for ($i = 0; $i -lt 40 -and (Test-Path "$env:LOCALAPPDATA\Programs\bypass"); $i++) { Start-Sleep 1 }
-          if (Test-Path "$env:LOCALAPPDATA\Programs\bypass") { Write-Output "folder still there"; exit 1 }
+          & "$env:LOCALAPPDATA\Programs\netpoke\netpoke.cmd" uninstall
+          for ($i = 0; $i -lt 40 -and (Test-Path "$env:LOCALAPPDATA\Programs\netpoke"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$env:LOCALAPPDATA\Programs\netpoke") { Write-Output "folder still there"; exit 1 }
           $p = [Environment]::GetEnvironmentVariable('Path', 'User')
-          if ($p -match 'Programs\\bypass') { Write-Output "PATH entry still there"; exit 1 }
+          if ($p -match 'Programs\\netpoke') { Write-Output "PATH entry still there"; exit 1 }
           Write-Output "uninstalled cleanly"
 
   installer:
@@ -330,19 +330,25 @@ jobs:
         shell: pwsh
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
-      - name: Build Bypass-Setup.exe
+      - name: Build Netpoke-Setup.exe
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File release\windows\build-installer.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: installer
           retention-days: 14
-          path: dist/Bypass-Setup-*.exe
+          path: dist/Netpoke-Setup-*.exe
       - name: Install, use, upgrade, uninstall
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $setup = (Get-ChildItem dist\Bypass-Setup-*.exe).FullName
-          pwsh -File tests\windows_installer.ps1 -Setup $setup -Shots "$env:RUNNER_TEMP\shots"
+          $setup = (Get-ChildItem dist\Netpoke-Setup-*.exe).FullName
+          # The last version under the old name, to test that it is replaced cleanly.
+          gh release download v0.9.2 --pattern 'Bypass-Setup-*.exe' --dir "$env:RUNNER_TEMP\old"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $old = (Get-ChildItem "$env:RUNNER_TEMP\old\*.exe").FullName
+          pwsh -File tests\windows_installer.ps1 -Setup $setup -OldSetup $old -Shots "$env:RUNNER_TEMP\shots"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -375,7 +381,7 @@ jobs:
           reg query "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v Enabled 2>&1
           Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard -ErrorAction SilentlyContinue | Format-List SecurityServicesRunning, VirtualizationBasedSecurityStatus
           Write-Output "--- open the driver, sniff one SYN"
-          python -m bypassd.windivert selftest $dir
+          python -m netpoke.windivert selftest $dir
           Write-Output "selftest exit: $LASTEXITCODE"
           sc.exe query WinDivert
           Write-Output "--- Defender (GitHub images may switch real-time protection off: then this proves nothing)"

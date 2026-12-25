@@ -1,7 +1,7 @@
 """Hop report (Roblox game connections per run) and pasta's log arguments."""
 import os
 
-from bypassd import cli
+from netpoke import cli
 
 JOIN = "2026-11-20T{t}Z,1.0,a,6 [FLog::Output] ! Joining game 'x' place 1 at 10.0.0.1\n"
 CONN = "2026-11-20T{t}Z,1.0,a,6,Info [DFLog::RbxTransportDummyClient] Connected to server at {ip}:50526\n"

@@ -1,6 +1,6 @@
 """Test helper: a SOCKS5 server (no-auth, CONNECT) that dials targets directly.
 
-It is NOT a bypass. It only exists to exercise bypassd's tunnel code path with a
+It does not get around anything. It only exists to exercise netpoke's tunnel code path with a
 real SOCKS5 wire protocol. Outgoing sockets carry SO_MARK 1 so the nft redirect
 rule does not capture them.
 """

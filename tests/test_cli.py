@@ -1,4 +1,4 @@
-"""Tests for the user-facing `bypass` front end. No network, no namespaces."""
+"""Tests for the user-facing `netpoke` front end. No network, no namespaces."""
 import json
 import os
 import subprocess
@@ -9,13 +9,13 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import cli  # noqa: E402
+from netpoke import cli  # noqa: E402
 
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_CONFIG", str(tmp_path / "config.json"))
-    monkeypatch.setenv("BYPASSD_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("NETPOKE_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("NETPOKE_STATE", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
     return tmp_path
 
@@ -51,7 +51,7 @@ def test_add_app_desktop_and_remove(env, capsys):
     assert cfg(env)["apps"]["mytool"] == {"description": "curl https://x.test",
                                           "cmd": ["curl", "https://x.test"], "tor": True, "rules": []}
     cli.main(["desktop", "mytool"])
-    desk = env / "share" / "applications" / "bypass-mytool.desktop"
+    desk = env / "share" / "applications" / "netpoke-mytool.desktop"
     assert "Exec=" in desk.read_text() and desk.read_text().rstrip().endswith("Categories=Game;")
     cli.main(["remove-app", "mytool"])
     assert "mytool" not in cfg(env)["apps"] and not desk.exists()
@@ -91,20 +91,20 @@ def test_ca_renewed_when_new_domain_added(env, capsys):
 def test_unknown_command_is_a_clear_error(env, capsys):
     with pytest.raises(SystemExit) as e:
         cli.main(["definitely-not-a-program-xyz"])
-    assert "not a bypass command" in str(e.value)
+    assert "not a netpoke command" in str(e.value)
 
 
 def test_help_with_no_args(env, capsys):
     assert cli.main([]) == 0
-    assert "bypass sober" in capsys.readouterr().out
+    assert "netpoke sober" in capsys.readouterr().out
 
 
 def test_summary_counts_and_hints(tmp_path, capsys):
     log = tmp_path / "log"
-    log.write_text("[bypassd] a.test:443 -> decoy via 1.2.3.4 sni=x (r)\n"
-                   "[bypassd] b.test:443 -> tunnel (rule)\n"
-                   "[bypassd] c.test:443 -> unreachable (no tunnel)\n"
-                   "[bypassd] d.test:443 -> passthrough (no rule)\n")
+    log.write_text("[netpoke] a.test:443 -> decoy via 1.2.3.4 sni=x (r)\n"
+                   "[netpoke] b.test:443 -> tunnel (rule)\n"
+                   "[netpoke] c.test:443 -> unreachable (no tunnel)\n"
+                   "[netpoke] d.test:443 -> passthrough (no rule)\n")
     cli.summarize(str(log), 0)
     err = capsys.readouterr().err
     assert "1 via decoy" in err and "1 via tunnel" in err and "unreachable" not in err.split("could")[0]
@@ -125,7 +125,7 @@ def test_install_hint_follows_distro(monkeypatch):
 def test_refuses_root(monkeypatch):
     monkeypatch.setattr(cli.shutil, "which", lambda t: "/usr/bin/" + t)
     monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
-    monkeypatch.delenv("BYPASSD_ALLOW_ROOT", raising=False)
+    monkeypatch.delenv("NETPOKE_ALLOW_ROOT", raising=False)
     with pytest.raises(SystemExit, match="sudo"):
         cli.require_tools()
 

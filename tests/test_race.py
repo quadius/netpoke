@@ -10,9 +10,9 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from bypassd import netid, race as racemod  # noqa: E402
-from bypassd.policy import Policy  # noqa: E402
-from bypassd.proxy import is_sinkhole  # noqa: E402
+from netpoke import netid, race as racemod  # noqa: E402
+from netpoke.policy import Policy  # noqa: E402
+from netpoke.proxy import is_sinkhole  # noqa: E402
 
 TLS_ANSWER = b"\x16\x03\x03\x00\x02\x02\x00"
 
@@ -171,7 +171,7 @@ def hrr_server(tmp_path):
     """A TLS 1.3 server that only accepts P-256: a client that guessed X25519 first gets a
     HelloRetryRequest (seen with Microsoft and Akamai servers) and must send a second hello."""
     import ssl
-    from bypassd import x509lite
+    from netpoke import x509lite
     ca, cak = x509lite.make_ca("test CA", ["test.example"])
     crt, key = x509lite.make_leaf("hrr.test.example", ca, cak)
     (tmp_path / "ca.pem").write_text(ca)
@@ -206,7 +206,7 @@ def hrr_server(tmp_path):
 
 def test_certificate_check_completes_after_hello_retry(hrr_server, monkeypatch):
     import ssl
-    from bypassd import probe
+    from netpoke import probe
     port, cctx = hrr_server
     # The server really asks for a retry.
     inc, out = ssl.MemoryBIO(), ssl.MemoryBIO()
@@ -224,7 +224,7 @@ def test_certificate_check_completes_after_hello_retry(hrr_server, monkeypatch):
 
 
 def test_second_hello_is_split_too(monkeypatch):
-    from bypassd import probe
+    from netpoke import probe
     split_calls = []
     monkeypatch.setattr(probe, "send_split", lambda s, rec, host, st: (split_calls.append(rec), s.sendall(rec)))
     ccs = b"\x14\x03\x03\x00\x01\x01"
@@ -243,7 +243,7 @@ def test_second_hello_is_split_too(monkeypatch):
 
 
 def test_send_flight_splits_only_a_client_hello(monkeypatch):
-    from bypassd import probe
+    from netpoke import probe
     calls = []
     monkeypatch.setattr(probe, "send_split", lambda s, rec, host, st: calls.append(rec))
     a, b = socket.socketpair()
@@ -256,8 +256,8 @@ def test_send_flight_splits_only_a_client_hello(monkeypatch):
 
 
 def test_a_split_win_rechecks_direct_and_switches_back(tmp_path, monkeypatch):
-    from bypassd import proxy as proxymod
-    from bypassd.policy import DEFAULTS
+    from netpoke import proxy as proxymod
+    from netpoke.policy import DEFAULTS
     p = proxymod.Proxy(dict(DEFAULTS), str(tmp_path))
     learned = []
     monkeypatch.setattr(p.policy, "learn", lambda *a, **k: learned.append(a))
@@ -285,8 +285,8 @@ def test_race_reports_what_failed(monkeypatch):
 
 
 def test_own_ca_is_remembered_in_memory_only(tmp_path, monkeypatch):
-    from bypassd import proxy as proxymod
-    from bypassd.policy import DEFAULTS
+    from netpoke import proxy as proxymod
+    from netpoke.policy import DEFAULTS
     p = proxymod.Proxy(dict(DEFAULTS), str(tmp_path))
     plans, learned = [], []
     monkeypatch.setattr(p.policy, "learn", lambda *a, **k: learned.append(a))

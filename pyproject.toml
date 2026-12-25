@@ -3,8 +3,8 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "bypassd"
-version = "0.9.2"
+name = "netpoke"
+version = "0.10.0"
 description = "Find out how a network restricts traffic (DNS blocking, SNI filtering, TLS interception) and test, per site, which connection method still works"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,14 +24,14 @@ classifiers = [
 # openssl, bash. Optional: tor (for --tor), nss (certutil, for trust-browser), flatpak.
 
 [project.scripts]
-bypass = "bypassd.cli:main"
+netpoke = "netpoke.cli:main"
 
 [project.gui-scripts]
-bypass-app = "bypassd.gui.__main__:main"
+netpoke-app = "netpoke.gui.__main__:main"
 
 [tool.setuptools]
-packages = ["bypassd", "bypassd.gui"]
+packages = ["netpoke", "netpoke.gui"]
 
 [tool.setuptools.package-data]
-bypassd = ["defaults.json", "README.md", "COVERAGE.md"]
-"bypassd.gui" = ["static/*"]
+netpoke = ["defaults.json", "README.md", "COVERAGE.md"]
+"netpoke.gui" = ["static/*"]

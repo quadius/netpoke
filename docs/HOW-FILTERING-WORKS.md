@@ -3,7 +3,7 @@
 Opening `https://example.com` takes four steps. A network can interfere at each, and each kind
 of interference leaves a different trace.
 
-| Step | What the network can do | What you see | How `bypass diagnose` tells |
+| Step | What the network can do | What you see | How `netpoke diagnose` tells |
 |---|---|---|---|
 | 1. DNS: name to address | Answer with nothing, or a wrong address | "Server not found" | An independent resolver, asked over HTTPS, does know an address |
 | 2. TCP: connect to the address | Drop or refuse the connection | Timeout | No connection at all. A server that is down looks the same |
@@ -50,7 +50,7 @@ a failure.
 - "Every handshake fails" may be the server's own doing (client certificates, old TLS, geography).
 - Results hold for one network at one time. Filters change, and big sites change addresses.
 
-`bypass diagnose` says "can't tell" in those cases.
+`netpoke diagnose` says "can't tell" in those cases.
 
 ## Try it without a filtering network
 

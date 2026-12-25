@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from bypassd import x509lite, winrelay  # noqa: E402
-from bypassd.policy import decoy_candidates  # noqa: E402
+from netpoke import x509lite, winrelay  # noqa: E402
+from netpoke.policy import decoy_candidates  # noqa: E402
 
 HAVE_OPENSSL = bool(shutil.which("openssl"))
 
@@ -20,7 +20,7 @@ HAVE_OPENSSL = bool(shutil.which("openssl"))
 @pytest.fixture(scope="module")
 def ca(tmp_path_factory):
     d = tmp_path_factory.mktemp("ca")
-    cert, key = x509lite.make_ca("bypass relay CA (this PC only)", ["dmx.upc.ubisoft.com", "test"])
+    cert, key = x509lite.make_ca("netpoke relay CA (this PC only)", ["dmx.upc.ubisoft.com", "test"])
     (d / "ca.crt").write_text(cert)
     (d / "ca.key").write_text(key)
     return d, cert, key
@@ -98,7 +98,7 @@ class FakeStore:
 
 
 def test_relay_ca_life_cycle(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     sd, store, said = str(tmp_path), FakeStore(), []
     assert winrelay.ensure(sd, ["DMX.upc.ubisoft.com"], store, said.append) == "ok"
     first = winrelay._load(sd)["thumbprint"]
@@ -116,7 +116,7 @@ def test_relay_ca_life_cycle(tmp_path, monkeypatch):
 
 
 def test_relay_declined_then_repaired(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     sd = str(tmp_path)
     store = FakeStore(accept=False)
     assert winrelay.ensure(sd, ["dmx.upc.ubisoft.com"], store, lambda *_: None) == "declined"
@@ -134,10 +134,10 @@ def test_windows_uses_the_relay_only_for_relay_sites():
 
 
 def test_cli_block_relay_on_windows(tmp_path, monkeypatch, capsys):
-    from bypassd import cli
+    from netpoke import cli
     monkeypatch.setattr(cli, "IS_WINDOWS", True)
-    monkeypatch.setenv("BYPASSD_CONFIG", str(tmp_path / "config.json"))
-    monkeypatch.setenv("BYPASSD_STATE", str(tmp_path / "state"))
+    monkeypatch.setenv("NETPOKE_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setenv("NETPOKE_STATE", str(tmp_path / "state"))
     seen = []
     monkeypatch.setattr(winrelay, "ensure", lambda sd, domains, *a, **k: seen.append(domains) or "ok")
     monkeypatch.setattr(winrelay, "off", lambda sd, *a, **k: seen.append("off") or 0)
@@ -150,7 +150,7 @@ def test_cli_block_relay_on_windows(tmp_path, monkeypatch, capsys):
 
 
 def test_failed_removal_is_not_forgotten(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     sd, said = str(tmp_path), []
     store = FakeStore()
     winrelay.ensure(sd, ["dmx.upc.ubisoft.com"], store, said.append)
@@ -163,7 +163,7 @@ def test_failed_removal_is_not_forgotten(tmp_path, monkeypatch):
 
 
 def test_status_notices_a_changed_site_list(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     sd, store = str(tmp_path), FakeStore()
     winrelay.ensure(sd, ["dmx.upc.ubisoft.com"], store, lambda *_: None)
     assert winrelay.status(sd, store, domains=["dmx.upc.ubisoft.com"]) == "ok"
@@ -172,11 +172,11 @@ def test_status_notices_a_changed_site_list(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(not HAVE_OPENSSL, reason="needs openssl")
 def test_leaves_follow_the_tool_that_made_their_ca(tmp_path, monkeypatch):
-    from bypassd.ca import LeafIssuer, init_ca
+    from netpoke.ca import LeafIssuer, init_ca
     crt, key = init_ca(str(tmp_path / "ca"), ["test"], pure=False)          # PKCS#8 key
     assert "BEGIN PRIVATE KEY" in open(key).read()
     assert x509lite.load_key(open(key).read())[0] > 0                       # loads too
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     leaf, _ = LeafIssuer(crt, key, str(tmp_path / "leaves")).leaf("a.test")
     r = subprocess.run(["openssl", "verify", "-CAfile", crt, leaf], capture_output=True)
     assert r.returncode == 0
@@ -184,8 +184,8 @@ def test_leaves_follow_the_tool_that_made_their_ca(tmp_path, monkeypatch):
 
 def test_running_issuer_notices_a_replaced_ca(tmp_path, monkeypatch):
     import time
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
-    from bypassd.ca import LeafIssuer, init_ca
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
+    from netpoke.ca import LeafIssuer, init_ca
     d = tmp_path / "ca"
     crt, key = init_ca(str(d), ["test"])
     iss = LeafIssuer(crt, key, str(tmp_path / "leaves"))
@@ -202,18 +202,18 @@ def test_running_issuer_notices_a_replaced_ca(tmp_path, monkeypatch):
 
 @pytest.mark.skipif(not HAVE_OPENSSL, reason="needs openssl")
 def test_relay_leaf_names_a_valid_revocation_list(tmp_path, monkeypatch):
-    monkeypatch.setenv("BYPASSD_PURE_X509", "1")
+    monkeypatch.setenv("NETPOKE_PURE_X509", "1")
     sd = str(tmp_path)
     winrelay.ensure(sd, ["dmx.upc.ubisoft.com"], FakeStore(), lambda *_: None)
     leaf = tmp_path / "leaves" / "dmx.upc.ubisoft.com.v2.crt"
     cdp = subprocess.run(["openssl", "x509", "-in", str(leaf), "-noout", "-ext", "crlDistributionPoints"],
                          capture_output=True, text=True).stdout
     port = winrelay.crl_port(sd)
-    assert f"URI:http://127.0.0.1:{port}/bypass-relay.crl" in cdp
+    assert f"URI:http://127.0.0.1:{port}/netpoke-relay.crl" in cdp
     srv = winrelay.CrlServer(sd).start()
     try:
         import urllib.request
-        got = urllib.request.urlopen(f"http://127.0.0.1:{port}/bypass-relay.crl", timeout=5).read()
+        got = urllib.request.urlopen(f"http://127.0.0.1:{port}/netpoke-relay.crl", timeout=5).read()
         assert got == open(winrelay.crl_path(sd), "rb").read()
         assert winrelay.CrlServer(sd).start().sock is None          # second run: port taken, no-op
     finally:

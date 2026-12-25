@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Coverage matrix: each TLS client makes one HTTPS request to a blocked host through `bypass run`.
-# Usage: BYPASSD_STATE=/some/dir tests/clients/run_matrix.sh [HOST]
+# Coverage matrix: each TLS client makes one HTTPS request to a blocked host through `netpoke run`.
+# Usage: NETPOKE_STATE=/some/dir tests/clients/run_matrix.sh [HOST]
 set -u
 HOST="${1:-store.steampowered.com}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$ROOT/tests/clients"
 TMP="$(mktemp -d)"
-export BYPASSD_STATE="${BYPASSD_STATE:-$TMP/state}"
+export NETPOKE_STATE="${NETPOKE_STATE:-$TMP/state}"
 cd "$ROOT"
-run(){ timeout 240 python3 -m bypassd.cli run -- "$@" 2>&1 | grep -vE 'IPv6|interfaces|listening|\[bypassd\]|Picked up' | tail -1; }
+run(){ timeout 240 python3 -m netpoke.cli run -- "$@" 2>&1 | grep -vE 'IPv6|interfaces|listening|\[netpoke\]|Picked up' | tail -1; }
 sed "s/store.steampowered.com/$HOST/g" "$D/requests_get.py" > "$TMP/requests_get.py"
 sed "s/store.steampowered.com/$HOST/g" "$D/urllib_get.py" > "$TMP/urllib_get.py"
 sed "s/store.steampowered.com/$HOST/g" "$D/node_get.js" > "$TMP/node_get.js"
