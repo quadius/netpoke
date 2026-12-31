@@ -9,7 +9,7 @@ Each connection to a site takes one of these paths, and the log names it:
 |---|---|---|
 | `passthrough` | Bytes go to the site unchanged | The site works directly, is excluded or local, or no method passed the check |
 | `split` | The ClientHello is sent in pieces, the rest unchanged | Direct failed the certificate check and a split passed it |
-| `decoy` | TLS ends locally with a certificate from the local CA; a second, fully checked connection goes to the site without naming it | Fallback on Linux; on Windows only for sites added with `--relay` |
+| `decoy` | TLS ends locally with a certificate from the local CA; a second, fully checked connection goes to the site without naming it | Fallback on Linux; on Windows only for sites added with `--relay`; not on macOS |
 | `tunnel` | Bytes go to a SOCKS5 endpoint | `--tor`, or `tunnel_socks5` is set |
 | `unreachable` | Refused, with the reason | The server doesn't answer at all |
 
@@ -17,17 +17,19 @@ Each connection to a site takes one of these paths, and the log names it:
 
 | File | Role |
 |---|---|
-| `proxy.py`, `frontproxy.py` | Relay loop and routing; the HTTP/SOCKS5 front used on Windows |
+| `proxy.py`, `frontproxy.py` | Relay loop and routing; the HTTP/SOCKS5 front used on Windows and macOS |
 | `race.py`, `probe.py`, `sni.py` | Competing handshakes, split strategies, ClientHello parsing |
 | `policy.py`, `netid.py` | Remembered results, kept apart per network |
 | `diagnose.py` | `netpoke diagnose` |
 | `exclusions.py` | Sites and programs left alone |
 | `ca.py`, `x509lite.py`, `winrelay.py` | The name-constrained local CA |
 | `cli.py`, `winlaunch.py`, `wintcp.py` | Commands; launching, the proxy setting and socket owners on Windows |
+| `maclaunch.py`, `macproxy.py`, `macproc.py` | The same three on macOS |
 
 ## Config
 
-`~/.config/netpoke/config.json`, on Windows `%APPDATA%\netpoke\config.json`. Usually changed with
+`~/.config/netpoke/config.json`, on Windows `%APPDATA%\netpoke\config.json`, on a Mac
+`~/Library/Application Support/Netpoke/config.json`. Usually changed with
 `netpoke block`, `unblock` and `exclude`.
 
 ```json

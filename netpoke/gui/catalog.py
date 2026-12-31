@@ -2,7 +2,7 @@
 
 Scope is what the app explains before starting:
   app     only this program goes through Netpoke (a browser flag, or proxy variables)
-  system  the Windows proxy setting is used while it runs: other programs that follow that
+  system  the Windows (or Mac) proxy setting is used while it runs: other programs that follow that
           setting go through Netpoke too (unblocked sites still connect directly)
 """
 import ntpath
@@ -11,6 +11,7 @@ import shutil
 import sys
 
 from .. import winlaunch
+from . import mac
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -53,9 +54,9 @@ def gui_program(path):
 
 def scope_of(path, force_system=False):
     """('app' | 'system', text key) for a program path."""
-    if not IS_WINDOWS:
+    if not IS_WINDOWS and not mac.IS_MAC:
         return "app", "namespace"
-    mode = winlaunch.capture_mode(path, force_system or gui_program(path))
+    mode = mac.launcher().capture_mode(path, force_system or gui_program(path))
     if mode == "system":
         return "system", "system"
     return "app", "app" if mode == "flag" else "env"
@@ -63,17 +64,19 @@ def scope_of(path, force_system=False):
 
 def describe(name, path, force_system=False):
     scope, key = scope_of(path, force_system)
-    return {"scope": scope, "scope_text": SCOPE_TEXT[key].format(name=name)}
+    return {"scope": scope, "scope_text": mac.say(SCOPE_TEXT[key]).format(name=name)}
 
 
 def app_key(path):
+    if mac.IS_MAC:
+        return mac.app_key(path)
     return winlaunch.app_key(path) if IS_WINDOWS else os.path.basename(path).lower()
 
 
 def installed():
     """The known apps found on this PC."""
     out = []
-    for app_id, name, find, cmd in (_WINDOWS if IS_WINDOWS else _LINUX):
+    for app_id, name, find, cmd in (_WINDOWS if IS_WINDOWS else mac.APPS if mac.IS_MAC else _LINUX):
         try:
             path = find()
         except OSError:
@@ -89,12 +92,14 @@ def nice_name(path):
     """The name people know a program by."""
     from .sessions import _NICE
     exe = app_key(path)
+    if mac.IS_MAC:
+        return mac.NICE.get(exe) or friendly_name(path)
     return _NICE.get(exe) or {k: n for k, n in winlaunch.SINGLE_INSTANCE.items()}.get(exe) or friendly_name(path)
 
 
 def friendly_name(path):
     base = ntpath.basename(path) if IS_WINDOWS else os.path.basename(path)
-    stem = base[:-4] if base.lower().endswith(".exe") else base
+    stem = base[:-4] if base.lower().endswith(".app" if mac.IS_MAC else ".exe") else base
     return stem[:1].upper() + stem[1:] if stem else "App"
 
 
@@ -104,6 +109,8 @@ def validate_path(path):
         return "Choose a program first."
     if "\0" in path or len(path) > 1024:
         return "That isn't a valid file path."
+    if mac.IS_MAC:
+        return mac.validate_path(path)
     if not os.path.isfile(path):
         return "That file doesn't exist (or isn't a program file)."
     if IS_WINDOWS and not path.lower().endswith((".exe", ".com", ".bat", ".cmd")):

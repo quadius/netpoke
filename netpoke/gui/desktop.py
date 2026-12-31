@@ -12,6 +12,8 @@ import subprocess
 import sys
 import webbrowser
 
+from . import mac
+
 IS_WINDOWS = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
 
@@ -35,6 +37,8 @@ def app_window_browser():
 
 def focus_window(profile_dir):
     """Bring the app's window to the front if it is open. False if there is none (or on Linux)."""
+    if mac.shell():
+        return mac.shell().focus()
     if not IS_WINDOWS:
         return False
     import ctypes
@@ -85,6 +89,8 @@ _NOT_APPS = {"explorer.exe", "applicationframehost.exe", "textinputhost.exe", "s
 
 def open_programs():
     """[{exe, path}] of the programs with a window open now, for the "exclude an app" list."""
+    if mac.IS_MAC:
+        return mac.open_programs()
     if not IS_WINDOWS:
         return []
     from ..winlaunch import GUI_WINDOW_MARK, command_line
@@ -131,6 +137,8 @@ def network_domain():
 def open_window(url, profile_dir, size=(940, 720)):
     """Show the app. Returns the window's process (its exit = the window was closed), or None
     if the page was opened in the default browser instead."""
+    if mac.shell():
+        return mac.shell().window(url, size)
     exe = app_window_browser()
     if exe:
         os.makedirs(profile_dir, exist_ok=True)
@@ -152,6 +160,8 @@ def choose_program():
     if no dialog is available (the page then asks for the path as text)."""
     if IS_WINDOWS:
         return _win_open_dialog()
+    if mac.shell():
+        return mac.shell().choose()
     for tool, args in (("zenity", ["--file-selection", "--title=Choose a program"]),
                        ("kdialog", ["--getopenfilename", os.path.expanduser("~")])):
         if shutil.which(tool):
@@ -202,6 +212,8 @@ def reveal(path):
     """Show a file in Explorer (or the folder in the Linux file manager)."""
     if IS_WINDOWS:
         subprocess.Popen(["explorer", f"/select,{os.path.normpath(path)}"])
+    elif mac.IS_MAC:
+        subprocess.Popen(["/usr/bin/open", "-R", path])
     else:
         opener = shutil.which("xdg-open")
         if opener:
@@ -235,6 +247,8 @@ def gui_command():
 
 
 def signin_get(reg=None):
+    if mac.IS_MAC:
+        return mac.signin_get()
     if not IS_WINDOWS and reg is None:
         return False
     from ..winlaunch import WinReg

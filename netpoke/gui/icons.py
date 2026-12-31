@@ -1,12 +1,14 @@
 """Program icons for the app tiles: the icon inside a program's .exe, as a PNG.
 
-Windows only (user32/gdi32 through ctypes, no extra modules). Anything that fails returns None
+Windows (user32/gdi32 through ctypes, no extra modules) and Mac (see mac.icon_png). Anything that fails returns None
 and the page shows a letter instead.
 """
 import ctypes
 import struct
 import sys
 import zlib
+
+from . import mac
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -40,6 +42,8 @@ def bgra_to_rgba_rows(bgra, width, height, mask=None):
 
 def exe_icon_png(path, size=48):
     """The program's own icon at `size` pixels, as PNG bytes, or None."""
+    if mac.IS_MAC:
+        return mac.icon_png(path)
     if not IS_WINDOWS or not path:
         return None
     from ctypes import wintypes

@@ -12,7 +12,7 @@ import struct
 import sys
 import time
 
-_cache = {"t": 0.0, "id": "unknown"}
+_cache = {"t": float("-inf"), "id": "unknown"}    # not 0: the clock may start with the computer
 
 
 def _local_prefix():
@@ -44,6 +44,9 @@ def _gateway_windows():
 def _gateway():
     if sys.platform == "win32":
         return _gateway_windows()
+    if sys.platform == "darwin":
+        from .macproc import gateway
+        return gateway()
     try:
         with open("/proc/net/route") as fh:
             for line in fh.readlines()[1:]:

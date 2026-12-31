@@ -2,6 +2,7 @@
 
     --background    no window: turn Netpoke on, with its icon by the clock (at sign-in)
     --no-window     serve only and print the address (tests, or to open it yourself)
+    --shell         on a Mac: started by Netpoke.app, which shows the window and the icon
     --quit          ask a running Netpoke app to stop its sessions and close (installer)
 One app runs per user: starting it again opens another window of the running one.
 """
@@ -13,6 +14,7 @@ import traceback
 import urllib.request
 
 from .. import oldname
+from . import mac
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -43,7 +45,7 @@ def running_instance(sd):
     try:
         with open(_instance_file(sd), encoding="utf-8") as fh:
             inst = json.load(fh)
-        _call(inst, "ping")
+        inst["ending"] = _call(inst, "ping").get("ending", False)
         return inst
     except (OSError, ValueError, KeyError):
         return None
@@ -57,7 +59,22 @@ def _fatal(text):
             return
         except (AttributeError, OSError):
             pass
+    if mac.IS_MAC and "--shell" not in sys.argv:        # Netpoke.app shows our last words itself
+        mac.alert(text)
     print(text, file=sys.stderr)
+
+
+def _shell():
+    """The link to Netpoke.app over our stdin and stdout. Both are then taken away from
+    everything else: a stray print, or a program we start, must not get into the messages."""
+    from . import macshell
+    stdin = os.fdopen(os.dup(0), "r", encoding="utf-8")
+    stdout = os.fdopen(os.dup(1), "w", encoding="utf-8")
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.dup2(2, 1)
+    os.close(null)
+    return macshell.Shell(stdin, stdout)
 
 
 def main(argv=None):
@@ -79,6 +96,14 @@ def main(argv=None):
                 return 0
             time.sleep(1)
         return 1
+    if inst and inst["ending"] and "--shell" in argv:
+        # Its window is gone and it is still putting things back: wait, then start afresh.
+        from ..winlaunch import pid_alive
+        for _ in range(1320):
+            if not pid_alive(inst.get("pid", 0)):
+                break
+            time.sleep(0.5)
+        inst = None
     if inst:
         if "--background" in argv:
             return 0                    # already here
@@ -96,6 +121,7 @@ def main(argv=None):
     from . import desktop
     from .server import App, serve
     extra = [a for a in os.environ.get("NETPOKE_GUI_FLAGS", "").split() if a in ("--host-net", "-v")]
+    shell = _shell() if mac.IS_MAC and "--shell" in argv else None
     app = App(sd, cfg_path, prefs_path, extra_flags=extra)
     httpd, port, token = serve(app)
     import threading
@@ -108,13 +134,18 @@ def main(argv=None):
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         json.dump({"pid": os.getpid(), "port": port, "token": token}, fh)
     os.replace(tmp, _instance_file(sd))
+    if mac.IS_MAC and "--background" not in argv:       # with it, turning on does this first
+        threading.Thread(target=app._after_force, daemon=True).start()
+    if shell:
+        shell.theme(app.prefs["theme"])
+        threading.Thread(target=shell.run, args=(app,), daemon=True).start()
     try:
         if "--no-window" in argv:
             if sys.stdout:
                 print(app.url, flush=True)
         else:
-            if IS_WINDOWS and desktop.signin_get():
-                desktop.signin_set(True)        # the command may be from an older version
+            if (IS_WINDOWS or mac.IS_MAC) and desktop.signin_get():
+                (mac if mac.IS_MAC else desktop).signin_set(True)       # the command may be from an older version
             tray = app.start_tray()
             if "--background" in argv and tray:
                 app.do_power({"on": True})

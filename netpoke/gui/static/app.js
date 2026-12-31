@@ -90,7 +90,7 @@ const iconButton = (name, label, onclick, attrs) => h("button", { class: "icon",
 const mark = (state) => h("span", { class: "mark " + state },
   state === "busy" ? h("span", { class: "spin" }) : icon({ ok: "check", bad: "x", error: "x", warn: "bang" }[state] || "info"));
 
-// A program's own icon (Windows), or the first letter of its name.
+// A program's own icon (Windows, Mac), or the first letter of its name.
 function appIcon(t) {
   const letter = () => h("span", { class: "tile-ico" }, (t.name || "?").trim().charAt(0).toUpperCase());
   if (!t.icon || ui.noIcon.has(t.icon)) return letter();
@@ -104,6 +104,17 @@ function toast(text) {
   const el = h("div", { class: "toast" }, text);
   $("toasts").append(el);
   setTimeout(() => el.remove(), Math.max(4000, text.length * 70));
+}
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* older Mac web views refuse it */ }
+  const box = h("textarea", {});
+  box.value = text;
+  document.body.append(box);
+  box.select();
+  const ok = document.execCommand("copy");
+  box.remove();
+  return ok;
 }
 
 function toggle(on, label, onchange, disabled) {
@@ -155,6 +166,14 @@ const CANCEL = { label: "Cancel", value: null };
 const ui = { view: "home", sig: {}, noIcon: new Set(), open: new Set(), starting: new Set(), rows: {}, fails: 0,
   nav: 0, addSite: false, diagSite: "", logFilter: "", logSession: null, browsing: null };
 let S = null;
+
+// The texts are written for Windows; these phrases read differently on a Mac. First match first.
+const MAC_WORDS = [["Netpoke starts with Windows, as an icon by the clock.", "Netpoke starts with your Mac, as an icon in the menu bar."],
+  ["the Windows proxy setting", "the Mac's proxy setting"], ["Windows proxy setting", "Mac's proxy setting"],
+  ["Windows proxy", "Mac's proxy"], ["This PC", "This Mac"], ["this PC", "this Mac"],
+  ["the app's program file", "the app"], ["the Start menu", "the Applications folder"]];
+const isMac = () => !!S && S.platform === "mac";
+const say = (text) => isMac() ? MAC_WORDS.reduce((t, [windows, mac]) => t.replace(windows, mac), text) : text;
 
 const live = (s) => s.phase !== "done";
 const shown = (s) => live(s) || s.state.level === "failed" || Date.now() / 1000 - (s.ended || 0) < 6;
@@ -295,7 +314,7 @@ async function pickApp() {
   dialog({ title: "Exclude an app",
     body: programs.length ? h("div", { class: "pick" }, programs.map((p) =>
       h("button", { onclick: () => { resolvePick(p.path); closeDialog(null); } }, appIcon(p), p.name)))
-      : h("p", {}, "Choose the app's program file."),
+      : h("p", {}, say("Choose the app's program file.")),
     buttons: [{ label: "Browse", value: "browse", first: true }, CANCEL] }).then(resolvePick);
   let path = await picked;
   if (path === "browse") path = await browse();
@@ -336,7 +355,7 @@ function renderSettings() {
     const general = [
       setting("Theme", null, h("div", { class: "choice", role: "group", "aria-label": "Theme" }, [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) =>
         h("button", { "aria-pressed": String(p.theme === v), onclick: () => { applyTheme(v); act("prefs", { theme: v }); } }, l)))),
-      S.signin !== null ? setting("Turn on when I sign in", "Netpoke starts with Windows, as an icon by the clock.",
+      S.signin !== null ? setting("Turn on when I sign in", say("Netpoke starts with Windows, as an icon by the clock."),
         toggle(S.signin, "Turn on when I sign in", (on) => act("signin", { on }))) : null];
     const fixes = win ? [
       S.relay ? setting("Ubisoft fix", "Turn on if Ubisoft Connect can't connect.", S.jobs.relay.running ? waiting()
@@ -409,7 +428,7 @@ async function startApp(tile, more) {
       const r = await api("start", body);
       if (r.need_consent || r.need_restart) {
         const ok = await dialog(r.need_consent
-          ? { title: r.name + " uses the Windows proxy setting", body: h("p", {}, r.scope_text), buttons: [CANCEL, { label: "Open", value: "ok", primary: true }] }
+          ? { title: r.name + say(" uses the Windows proxy setting"), body: h("p", {}, r.scope_text), buttons: [CANCEL, { label: "Open", value: "ok", primary: true }] }
           : { title: r.name + " is already open", body: h("p", {}, r.text), buttons: [CANCEL, { label: "Restart it", value: "ok", primary: true }] });
         if (!ok) return;
         body = { ...body, consent: true, ...(r.need_restart ? { restart: true } : { remember: true }) };
@@ -427,11 +446,11 @@ async function startApp(tile, more) {
 }
 
 async function tileOptions(t) {
-  const canSystem = S.platform === "windows" && t.scope !== "system";
+  const canSystem = (S.platform === "windows" || isMac()) && t.scope !== "system";
   const v = await dialog({ title: t.name,
     body: [h("p", {}, t.scope_text), t.path ? h("div", { class: "path" }, t.path) : null,
       h("label", { class: "field" }, "Extra options", h("input", { class: "input", id: "args", value: t.args || "", spellcheck: "false" })),
-      canSystem ? h("label", { class: "tick" }, h("input", { type: "checkbox", id: "sys" }), "Use the Windows proxy setting instead") : null],
+      canSystem ? h("label", { class: "tick" }, h("input", { type: "checkbox", id: "sys" }), say("Use the Windows proxy setting instead")) : null],
     buttons: [t.kind === "custom" ? { label: "Remove", value: "remove", first: true } : null, CANCEL, { label: "Open", value: "open", primary: true }].filter(Boolean),
     read: () => ({ args: $("args").value, use_system: !!($("sys") && $("sys").checked) }) });
   if (!v) return;
@@ -452,7 +471,7 @@ function renderTiles() {
       return h("div", { class: "tile" + (s ? " live" : "") },
         h("button", { class: "open", disabled: busy || t.missing || !!s, onclick: () => startApp(t) }, appIcon(t),
           h("span", { class: "grow" }, h("div", { class: "name" }, t.name),
-            h("small", {}, busy ? "Opening" : s ? "Running" : t.missing ? "Not found" : t.scope === "system" ? "Windows proxy" : "This app only"))),
+            h("small", {}, busy ? "Opening" : s ? "Running" : t.missing ? "Not found" : t.scope === "system" ? say("Windows proxy") : "This app only"))),
         iconButton("dots", "Options for " + t.name, () => tileOptions(t)));
     }), h("div", { class: "tile" }, h("button", { class: "open", onclick: addTile }, h("span", { class: "tile-ico" }, icon("plus")), h("span", { class: "name" }, "Add an app"))))]);
 }
@@ -465,7 +484,7 @@ function counts(s) {
 }
 function details(s) {
   const line = (k, v) => v ? [h("dt", {}, k), h("dd", {}, v)] : [];
-  return h("dl", { class: "kv" }, line("Connections", counts(s)), line("Reached through", MODE[s.mode]), line("Local proxy", s.port && "127.0.0.1:" + s.port),
+  return h("dl", { class: "kv" }, line("Connections", counts(s)), line("Reached through", say(MODE[s.mode] || "")), line("Local proxy", s.port && "127.0.0.1:" + s.port),
     line("Failed", (s.failed_hosts || []).join(", ")), line("Unverified", (s.unverified_hosts || []).join(", ")),
     line("Went around Netpoke", (s.around || []).join(", ")), line("Message", s.technical));
 }
@@ -506,7 +525,7 @@ function renderLogs() {
       list.length > 1 ? h("div", { class: "choice" }, list.slice(0, 4).map((x) => h("button", { "aria-pressed": String(x.id === s.id),
         onclick: () => { ui.logSession = x.id; renderLogs(); } }, x.name + (live(x) ? "" : " (ended)")))) : null,
       h("span", { class: "grow" }),
-      h("button", { class: "btn", onclick: () => navigator.clipboard.writeText(s.log.join("\n")).then(() => toast("Copied."), () => toast("Couldn't copy.")) }, "Copy"),
+      h("button", { class: "btn", onclick: () => copy(s.log.join("\n")).then((ok) => toast(ok ? "Copied." : "Couldn't copy.")) }, "Copy"),
       h("button", { class: "btn", onclick: () => act("open-logs", { id: s.id }) }, "Open folder")),
     h("pre", { class: "log", id: "log", tabindex: "0" })];
   });
@@ -540,7 +559,7 @@ function renderDiagnose() {
   });
   const c = S.jobs.checks, t = S.jobs.test, busy = c.running || t.running;
   region("diag-pc", [c, t], () => [
-    h("div", { class: "heading" }, h("h2", {}, "This PC"), h("button", { class: "btn", disabled: busy, onclick: () => { act("checks"); act("test"); } }, busy ? h("span", { class: "spin" }) : null, "Check again")),
+    h("div", { class: "heading" }, h("h2", {}, say("This PC")), h("button", { class: "btn", disabled: busy, onclick: () => { act("checks"); act("test"); } }, busy ? h("span", { class: "spin" }) : null, "Check again")),
     h("div", { class: "group" }, h("ul", { class: "steps" },
       (c.result || []).map((x) => step(x.state, x.title, x.text, x.fix ? h("button", { class: "btn", onclick: () => fix(x.fix) }, x.fix_label) : null)),
       ((t.result && t.result.sites) || []).map((x) => step(x.ok ? "ok" : "bad", x.label, x.text)),
@@ -561,8 +580,8 @@ function renderSetup() {
   region("setup", [1], () => h("div", {},
     h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }),
     h("h1", {}, "Some networks block apps and websites."),
-    h("p", {}, "Netpoke opens them again. It works on this PC only: there is no VPN, no account and no server in between."),
-    h("p", {}, "While it is on, your apps and browsers go through Netpoke using the Windows proxy setting. When you turn it off, everything is put back."),
+    h("p", {}, say("Netpoke opens them again. It works on this PC only: there is no VPN, no account and no server in between.")),
+    h("p", {}, say("While it is on, your apps and browsers go through Netpoke using the Windows proxy setting. When you turn it off, everything is put back.")),
     h("button", { class: "btn primary wide", onclick: () => { ui.setupDone = true; act("prefs", { first_run_done: true }); renderAll(); } }, "Get started")));
 }
 
@@ -600,6 +619,7 @@ function poll() {
       S = await api("state");
       ui.fails = 0;
       $("offline").hidden = true;
+      if (isMac()) $("reopen").textContent = say("Open it again from the Start menu.");
       followBrowse();
     } catch (e) {
       if (++ui.fails >= 3 && !ui.quitting) $("offline").hidden = false;

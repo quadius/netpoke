@@ -1,0 +1,77 @@
+name: mac
+
+# The Mac app: unit tests on macOS, the universal app and its disk image, then the app used as
+# a person would (tests/mac_app.py) on both processor types. test.yml calls this for every push
+# and pull request; a push to a branch named mac-* runs only this. macOS minutes are the
+# expensive ones: everything has a short limit, and the Intel Mac only repeats the essentials.
+
+on:
+  workflow_call:
+  push:
+    branches: ['mac-*']
+
+permissions:
+  contents: read        # nothing here writes to the repository (test.yml passes on the same)
+
+concurrency:
+  # A newer push to a mac-* branch replaces the run of the older one. Called from test.yml,
+  # every run is its own group: a cancelled run on main would mean a missing release.
+  group: mac-${{ startsWith(github.ref_name, 'mac-') && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: macos-15               # Apple silicon
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install pytest
+      - name: Unit tests
+        timeout-minutes: 6
+        # One process per file, three at a time (this machine has three cores).
+        run: |
+          printf '%s\n' macproc macos macshell gui_mac units exclusions diagnose race |
+            xargs -P 3 -I{} python -m pytest -q -p no:cacheprovider tests/test_{}.py
+      - name: Build the app and its disk image
+        timeout-minutes: 12
+        env:
+          NETPOKE_EXCLUDE_SITES: ${{ vars.NETPOKE_EXCLUDE_SITES }}   # optional: sites excluded from the start
+        run: bash release/mac/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0      # a disk image is compressed already
+          path: dist/Netpoke-*.dmg
+      - name: Install, use, kill, quit
+        timeout-minutes: 15
+        run: python tests/mac_app.py --dmg dist/Netpoke-*.dmg --shots "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/shots
+
+  intel:
+    needs: app
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: mac, path: dist}
+      - name: The same app on an Intel Mac (the essentials)
+        timeout-minutes: 10
+        run: python3 tests/mac_app.py --short --dmg dist/Netpoke-*.dmg --shots "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-intel-screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/shots

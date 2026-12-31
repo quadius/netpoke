@@ -13,7 +13,7 @@ _NO_WINDOW = 0x08000000
 
 def adopt_settings(new_config, override="NETPOKE_CONFIG"):
     """Copy the old settings folder if there are no new settings yet. The old one is kept."""
-    if os.environ.get(override):
+    if os.environ.get(override) or sys.platform == "darwin":       # there was no Bypass for Mac
         return False
     new = os.path.dirname(new_config)
     old = os.path.join(os.path.dirname(new), "bypassd")

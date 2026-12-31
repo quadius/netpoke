@@ -33,6 +33,27 @@ diagnosis. The `netpoke` command stays for terminals and for Linux.
 | `netpoke/sessionlink.py` | The two files between a session and the app (status, stop) |
 | `release/windows/netpoke.iss` | The Inno Setup installer |
 
+On a Mac the same server and page run inside a native shell:
+
+```
+ Netpoke.app  ->  MacOS/Netpoke (Swift: window, menu bar icon, menus)
+                     |  JSON lines over stdin/stdout  (netpoke/gui/macshell.py)
+                     v
+                  python3 -m netpoke.gui --shell      the same server.py, sessions.py, page
+                     |
+                     v
+                  netpoke command  ->  maclaunch.run: FrontProxy, the Mac's proxy setting, watchdog
+```
+
+| Module | What it does |
+|---|---|
+| `release/mac/Netpoke.swift` | The app itself: WebKit window, menu bar icon, shortcuts, the Open dialog |
+| `release/mac/build-app.sh` | Builds the universal app with both Pythons, signs it ad hoc, makes the disk image |
+| `netpoke/gui/macshell.py` | Python's end of the conversation with the shell |
+| `netpoke/macproxy.py` | The proxy setting of every network service through `networksetup`: save, set, restore |
+| `netpoke/maclaunch.py` | Runs, the watchdog, the sign-in entry, finding and starting apps |
+| `netpoke/macproc.py` | Which program holds a connection, and which app is responsible for it (`libproc`) |
+
 ### Design decisions
 
 - **A web page in an Edge app window, not tkinter or Qt.** The bundled embeddable Python
@@ -99,7 +120,24 @@ diagnosis. The `netpoke` command stays for terminals and for Linux.
   is on; closing the window while it is off ends the app.
 - **No fake settings.** There is no choice of method: the engine always chooses per site.
 
-## Installer
+### On a Mac
+
+- **A Swift shell, not a browser window.** WebKit is on every Mac, so the window needs no browser
+  and the app gets a real menu bar icon, a Dock icon only while a window is open, and normal shortcuts. The shell
+  holds no logic: if either side ends, the other one cleans up and ends too.
+- **No helper, no extension.** `networksetup` changes the proxy setting as the user. It is set for every
+  enabled network service, because macOS uses the one that is connected, and that can change.
+- **Three ways back.** The run restores the setting itself on Stop, Ctrl-C, SIGTERM and sign-out. A
+  detached watchdog does it after `kill -9`. A launch agent (`--restore`) does it at the next
+  sign-in after a power cut. A setting another program changed meanwhile is never overwritten.
+- **Apps are named by their outermost `.app`**, so helpers count as the app. Safari's connections
+  come from a WebKit process of the system; macOS says which app is responsible for it.
+- **Nothing is written inside the app**, which would break its signature: Python's files are
+  precompiled, and state is in `~/Library/Application Support/Netpoke`.
+- **It has to be in Applications.** From the disk image (or the hidden copy macOS makes of a
+  downloaded app) the sign-in entry would point at a path that disappears, so the app asks to be moved and quits.
+
+## Installer (Windows)
 
 Inno Setup 6, per user (`PrivilegesRequired=lowest`), into `%LOCALAPPDATA%\Programs\netpoke`
 (the same folder as the zip's Install.cmd, so an old install is upgraded in place):
@@ -125,7 +163,9 @@ Normally automatic: bump the version and push; see [RELEASING.md](RELEASING.md).
      (`gh run download <run> -n installer -D dist`); or
    - on Windows with Inno Setup 6 (`winget install JRSoftware.InnoSetup`):
      `powershell -ExecutionPolicy Bypass -File release\windows\build-installer.ps1`
-3. `release/make-release.sh` builds the wheel and source tarball.
+3. The Mac app, either from the `mac` job (`gh run download <run> -n mac -D dist`) or on a Mac with
+   Xcode's command line tools: `bash release/mac/build-app.sh` → `dist/Netpoke-<version>.dmg`.
+4. `release/make-release.sh` builds the wheel and source tarball.
 
 The version comes from `pyproject.toml` (also set it in `netpoke/__init__.py`).
 
@@ -145,6 +185,16 @@ The version comes from `pyproject.toml` (also set it in `netpoke/__init__.py`).
   (off, on, dark, developer mode); closing it keeps Netpoke on; a second start reuses the app; upgrade keeps settings; silent uninstall
   leaves nothing but the settings; reinstall without the netpoke command; uninstall again.
 
+- `tests/test_macproc.py`, `test_macos.py`, `test_macshell.py`, `test_gui_mac.py` (any OS, with fakes; also on a Mac in CI).
+- `tests/mac_app.py` (CI, Apple silicon; the essentials on Intel): copies the app from the disk image, checks its
+  signature, and compares `networksetup` for every network service before and after each step, with
+  an exception list, a proxy that is off and an automatic proxy script of the user's own. It covers
+  the switch (consent, every service set, a request of a real app through it), sites and an app
+  excluded while on, a setting changed by another program, `kill -9`, everything killed at once,
+  SIGTERM, quit from the app and by macOS, one app only, Chrome, diagnosis, the report, the window
+  closed and shown again, the start at sign-in, and that nothing inside the app changed. A warning
+  in the run's summary marks what that Mac did not allow to be tested.
+
 ## Not verified yet
 
 Tested in CI on Windows (Server 2025): the switch, exclusions by site and by app, the tray icon
@@ -163,3 +213,11 @@ Still needs a real PC (or a person clicking):
 - Microsoft Store apps actually working while All apps is on (the exemption itself is tested).
 - The Browse... dialog, the Ubisoft fix switch (Windows' certificate prompt), Tor fallback.
 - Windows 10 and Windows on ARM; SmartScreen's reaction to the unsigned installer.
+
+The Mac app has run on GitHub's Macs only (macOS 15). Still needs a real Mac:
+
+- A network that filters; Wi-Fi, switching between networks, sleep and wake, a VPN.
+- The first start of a *downloaded* copy: macOS' message and Open Anyway.
+- macOS 12 to 14 and later than 15; an account without administrator rights; a managed Mac.
+- A real sign-out, restart and power cut (the test runs the sign-in entry by hand).
+- Steam, Roblox, Discord and other apps; Tor fallback; the Choose dialog.

@@ -5,11 +5,14 @@ given SNI and (b) an HTTP request for the host returns a 2xx or 3xx status.
 A completed handshake alone is not enough: an edge can accept a decoy SNI and
 still answer 403 for the real Host.
 """
+import functools
 import json
 import os
 import socket
 import ssl
 import struct
+import subprocess
+import sys
 import threading
 import time
 
@@ -227,6 +230,48 @@ def resend_split_hello(c, up, host, strategy, timeout=10):
         c.settimeout(None)
 
 
+MAC_KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
+# The file every Mac has, and Mozilla's list, which build-app.sh puts next to this module.
+MAC_ROOTS = ("/etc/ssl/cert.pem", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cacert.pem"))
+
+
+@functools.lru_cache(1)
+def _mac_roots():
+    """The public root certificates known on this Mac, as PEM texts. Several lists: measured on macOS 15,
+    /etc/ssl/cert.pem lacks roots that large sites use now, and a site whose root is missing would
+    seem intercepted. The keychain is the one Apple keeps current; Mozilla's helps older versions."""
+    out = []
+    try:
+        out.append(subprocess.run(["/usr/bin/security", "find-certificate", "-a", "-p", MAC_KEYCHAIN],
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=20).stdout.decode("ascii"))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    for path in MAC_ROOTS:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                out.append(fh.read())
+        except (OSError, ValueError):
+            pass
+    end = "-----END CERTIFICATE-----"
+    return tuple(dict.fromkeys(c[c.index("-----BEGIN"):] + end + "\n" for text in out
+                               for c in text.split(end) if "-----BEGIN CERTIFICATE" in c))
+
+
+def public_context():
+    """ssl.create_default_context(), with all the public roots there are on a Mac."""
+    ctx = ssl.create_default_context()
+    if sys.platform == "darwin":
+        try:
+            ctx.load_verify_locations(cadata="".join(_mac_roots()))
+        except (OSError, ValueError):   # one that OpenSSL does not take: the others still count
+            for pem in _mac_roots():
+                try:
+                    ctx.load_verify_locations(cadata=pem)
+                except (OSError, ValueError):
+                    pass
+    return ctx
+
+
 _VERIFY_CTX = None
 _VERIFY_LOCK = threading.Lock()
 
@@ -237,7 +282,7 @@ def verify_context():
     global _VERIFY_CTX
     with _VERIFY_LOCK:
         if _VERIFY_CTX is None:
-            _VERIFY_CTX = ssl.create_default_context()
+            _VERIFY_CTX = public_context()
         return _VERIFY_CTX
 
 
@@ -250,7 +295,7 @@ def relay_context():
     global _RELAY_CTX
     with _VERIFY_LOCK:
         if _RELAY_CTX is None:
-            ctx = ssl.create_default_context()
+            ctx = public_context()
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_REQUIRED
             # Measured (2026-11-24): a nameless TLS 1.3 handshake from Python to Ubisoft's

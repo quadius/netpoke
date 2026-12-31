@@ -11,13 +11,15 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .. import __version__, winlaunch
-from . import catalog, checks, desktop, icons
+from . import catalog, checks, desktop, icons, mac
+from .mac import say
 from .prefs import Prefs
 from .sessions import _NICE, Manager
 
@@ -113,8 +115,13 @@ class App:
         self.manager.note(level, text)
 
     def _after_force(self):
-        if checks.restore_proxy(self.sd, self.reg) == "restored":
-            self.note("warn", "Restored the Windows proxy setting left by a session that was ended.")
+        try:
+            restored = checks.restore_proxy(self.sd, self.reg) == "restored"
+        except RuntimeError as e:       # macOS refused; the page offers to try again
+            self.note("error", mac.sentence(str(e)))
+            return
+        if restored:
+            self.note("warn", say("Restored the Windows proxy setting left by a session that was ended."))
 
     def catalog(self):
         if time.time() - self._catalog_at > 20:
@@ -123,7 +130,8 @@ class App:
         return self._catalog
 
     def windows_like(self):
-        return IS_WINDOWS or self.reg is not None
+        """Is there a proxy setting for the switch to use? (Windows, Mac; a test's registry)"""
+        return IS_WINDOWS or mac.IS_MAC or self.reg is not None
 
     def tiles(self, sessions):
         """The app tiles: the known apps found on this PC, then the apps the user added."""
@@ -137,12 +145,12 @@ class App:
             name, path, args = r.get("name") or catalog.friendly_name(r["path"]), r["path"], r.get("args") or ""
             out.append({"id": custom_id(path, args), "name": name, "path": path, "args": args,
                         "kind": "custom", "key": catalog.app_key(path),
-                        "missing": not os.path.isfile(path), **catalog.describe(name, path)})
+                        "missing": not (os.path.isfile(path) or mac.IS_MAC and mac.is_app(path)), **catalog.describe(name, path)})
         live = {s["key"]: s for s in sessions if s["phase"] != "done"}
         for t in out:
             s = live.get(t.get("key"))
             t["session"] = s["id"] if s else None
-            t["icon"] = f"/icon/{t['id']}.png" if IS_WINDOWS and t.get("path") else None
+            t["icon"] = f"/icon/{t['id']}.png" if (IS_WINDOWS or mac.IS_MAC) and t.get("path") else None
         self._tiles = {t["id"]: t for t in out}
         return out
 
@@ -150,14 +158,14 @@ class App:
         """Suggestions for one session, from what its proxy and connection list show."""
         out = []
         seen = [*d.get("failed_hosts", []), *d.get("unverified_hosts", [])]
-        if any(h.endswith(UBISOFT) for h in seen) and self.windows_like():
+        if any(h.endswith(UBISOFT) for h in seen) and self.windows_like() and not mac.IS_MAC:
             relay = self.relay_state() or {}
             if relay.get("status") != "ok":
                 out.append({"text": "Ubisoft Connect can't reach its server on this network. The "
                                     "Ubisoft fix solves that.", "action": "relay_on",
                             "label": "Turn on the Ubisoft fix"})
         # Only apps people know: services and updaters are in the session's details instead.
-        known = set(_NICE.values())
+        known = set((mac.NICE if mac.IS_MAC else _NICE).values())
         around = [a for a in d.get("around") or [] if a in known and a != d.get("name")]
         if around and d["phase"] != "done":
             names = ", ".join(around[:3]) + (" and others" if len(around) > 3 else "")
@@ -236,7 +244,7 @@ class App:
         return self._domain
 
     def _icon_for(self, path):
-        if not path or not IS_WINDOWS:
+        if not path or not (IS_WINDOWS or mac.IS_MAC):
             return None
         key = custom_id(path, "")
         self._extra_icons[key] = path
@@ -245,6 +253,10 @@ class App:
     def state(self):
         with self._lock:
             return self._state()
+
+    def can_sign_in(self):
+        """Can it start at sign-in? On a Mac only the app itself can, not a copy of the source."""
+        return bool(mac.launcher().app_bundle()) if mac.IS_MAC else self.windows_like()
 
     def _state(self):
         self.last_poll = time.time()
@@ -258,7 +270,7 @@ class App:
             if entry and d["phase"] in ("running", "done"):
                 self._pending_recent.pop(d["id"], None)
         return {
-            "version": __version__, "platform": "windows" if IS_WINDOWS else sys.platform,
+            "version": __version__, "platform": "windows" if IS_WINDOWS else "mac" if mac.IS_MAC else sys.platform,
             "sessions": sessions,
             "apps": self.tiles(sessions),
             "all_apps": ({"available": True,
@@ -274,7 +286,7 @@ class App:
             "prefs": {k: p[k] for k in ("theme", "developer", "remember_recent", "tor", "first_run_done", "store_note_done")},
             "tor_available": checks.tor_available(),
             "leftover_proxy": checks.leftover_proxy(self.sd, self.reg),
-            "signin": desktop.signin_get(self.reg) if (IS_WINDOWS or self.reg is not None) else None,
+            "signin": desktop.signin_get(self.reg) if self.can_sign_in() else None,
             "steam_autostart": (winlaunch.autostart_status(self.sd, self.reg) != "off")
             if (IS_WINDOWS or self.reg is not None) and any(a["id"] == "steam" for a in self.catalog())
             else None,
@@ -358,7 +370,7 @@ class App:
         """Programs to pick from for an exclusion: known apps found here, then what is open."""
         have = {a["exe"] for a in self.exclude()["apps"]}
         out, seen = [], set()
-        found = [{"exe": os.path.basename(a["path"]).lower() if not IS_WINDOWS else winlaunch.ntpath.basename(a["path"]).lower(),
+        found = [{"exe": catalog.app_key(a["path"]) if not IS_WINDOWS else winlaunch.ntpath.basename(a["path"]).lower(),
                   "path": a["path"], "name": a["name"]} for a in self.catalog()]
         for p in found + desktop.open_programs():
             if p["exe"] in seen or p["exe"] in have:
@@ -406,7 +418,7 @@ class App:
         if known and known["id"] == "everything":
             spec = {"name": "All apps", "app_id": "everything", "key": "@everything", "hold": True,
                     "scope": "system", "args": []}
-            scope_text = known["scope_text"]
+            scope_text = say(known["scope_text"])
         else:
             if known:
                 name, path, cmd = known["name"], known["path"], list(known["cmd"])
@@ -467,9 +479,12 @@ class App:
                              "was open before All apps was turned on, close it and open it again."}
         import subprocess
         try:
-            cmd = winlaunch.resolve_cmd(spec["cmd"])
-            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, creationflags=0x00000008 if IS_WINDOWS else 0)
+            if mac.IS_MAC:
+                mac.open_app(spec["cmd"])
+            else:
+                cmd = winlaunch.resolve_cmd(spec["cmd"])
+                subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, creationflags=0x00000008 if IS_WINDOWS else 0)
         except (OSError, SystemExit) as e:
             return {"error": f"{spec['name']} couldn't be opened ({e})."}
         self.note("info", f"Opened {spec['name']}; it uses Netpoke through All apps.")
@@ -477,17 +492,21 @@ class App:
 
     def already_open(self, key):
         """Why this app must be restarted to use Netpoke (it is open already), or None."""
-        if not IS_WINDOWS or key not in winlaunch.SINGLE_INSTANCE:
+        launcher = mac.launcher()
+        if not (IS_WINDOWS or mac.IS_MAC) or key not in launcher.SINGLE_INSTANCE:
             return None
         try:
-            if not winlaunch.other_instances(key):
+            if not launcher.other_instances(key):
                 return None
         except OSError:
             return None
-        name = winlaunch.SINGLE_INSTANCE[key]
+        name = launcher.SINGLE_INSTANCE[key]
         if key == "steam.exe":
             return ("Steam is already open (it starts with Windows). Netpoke will close it the way "
                     "Steam > Exit does, then open it again through Netpoke. Downloads continue after.")
+        if mac.IS_MAC:
+            return (f"{name} is already open. Netpoke will close it and open it again through Netpoke"
+                    + (", with your tabs." if key in launcher.CHROMIUM else "."))
         if key in winlaunch.CHROMIUM:
             return (f"{name} is already open (Windows can keep it running in the background). "
                     f"Netpoke will close it and open it again through Netpoke, with your tabs.")
@@ -535,21 +554,28 @@ class App:
         self.manager.forget(b.get("id"))
 
     def do_restore_proxy(self, _b):
-        r = checks.restore_proxy(self.sd, self.reg)
+        try:
+            r = checks.restore_proxy(self.sd, self.reg)
+        except RuntimeError as e:
+            return {"error": mac.sentence(str(e))}
         if r == "restored":
-            self.note("info", "Restored the Windows proxy setting.")
+            self.note("info", say("Restored the Windows proxy setting."))
         return {"result": r}
 
     def do_prefs(self, b):
         allowed = {k: b[k] for k in ("theme", "developer", "remember_recent", "tor", "first_run_done", "store_note_done") if k in b}
         if allowed.get("tor") and not checks.tor_available():
-            return {"error": "Tor isn't installed on this PC."}
+            return {"error": say("Tor isn't installed on this PC.")}
         try:
             self.prefs.set(**allowed)
         except (KeyError, ValueError):
             return {"error": "That setting isn't valid."}
+        if "theme" in allowed and mac.shell():
+            mac.shell().theme(allowed["theme"])
 
     def do_signin(self, b):
+        if mac.IS_MAC:
+            return mac.signin_set(bool(b.get("on")), os.path.exists(checks.system_proxy(self.sd).backup))
         desktop.signin_set(bool(b.get("on")), self.reg)
 
     def do_steam_autostart(self, b):
@@ -628,13 +654,18 @@ class App:
             out = os.path.join(os.path.expanduser("~"), "Downloads")
             if not os.path.isdir(out):
                 out = None
-            if IS_WINDOWS:
-                doctor = lambda: winlaunch.doctor(self.cfg_path)          # noqa: E731
+            if IS_WINDOWS or mac.IS_MAC:
+                doctor = lambda: mac.launcher().doctor(self.cfg_path)          # noqa: E731
             else:
                 import argparse
                 from .. import cli
                 doctor = lambda: cli.cmd_doctor(argparse.Namespace(config=self.cfg_path))  # noqa: E731
-            path, summary = report.build(self.sd, self.cfg_path, doctor=doctor, out_dir=out)
+            try:
+                path, summary = report.build(self.sd, self.cfg_path, doctor=doctor, out_dir=out)
+            except PermissionError:
+                if not mac.IS_MAC:
+                    raise                       # macOS asks before an app may use Downloads: it was refused
+                path, summary = report.build(self.sd, self.cfg_path, doctor=doctor)
             self.reports.add(path)
             self.note("info", f"Saved a diagnostic report: {os.path.basename(path)}")
             return {"path": path, "name": os.path.basename(path), "folder": os.path.dirname(path)}
@@ -678,7 +709,7 @@ class App:
     def do_store_apps(self, b):
         """Let Microsoft Store apps reach Netpoke (Windows asks for administrator permission)."""
         if not IS_WINDOWS:
-            return {"error": "Only needed on Windows."}
+            return {"error": say("Only needed on Windows.")}
         on = bool(b.get("on"))
 
         def run():
@@ -696,7 +727,7 @@ class App:
     def do_relay(self, b):
         """Turn the Ubisoft relay on (Windows asks to trust the certificate) or off."""
         if not IS_WINDOWS:
-            return {"error": "The local relay is only needed on Windows."}
+            return {"error": say("The local relay is only needed on Windows.")}
         on = bool(b.get("on"))
 
         def run():
@@ -745,7 +776,10 @@ class App:
             threading.Thread(target=self._watch_window, args=(win,), daemon=True).start()
 
     def start_tray(self):
-        from .tray import Tray
+        if mac.shell():
+            from .macshell import Tray
+        else:
+            from .tray import Tray
         t = Tray(self.open_or_focus, self.tray_menu)
         if t.start():
             self.tray = t
@@ -780,7 +814,13 @@ class App:
 
     # ------------------------------------------------------------------ life cycle
 
+    shutting_down = False
+
+    def ending(self):
+        return self.shutting_down or bool(mac.shell() and mac.shell().gone)
+
     def shutdown(self, stop_sessions=True):
+        self.shutting_down = True
         if stop_sessions and self.manager.running():
             self.note("info", "Closing Netpoke: stopping the running apps first.")
             self.manager.stop_all()
@@ -803,6 +843,8 @@ class App:
         """The window process ended, and the page said goodbye (or stopped asking for news:
         a minimised window still asks once a minute). A browser may hand a window over to
         another of its processes, so the process alone does not prove the window is gone."""
+        if mac.shell():
+            return True                 # the app's own window: it cannot live on elsewhere
         now = now or time.time()
         if self.bye_at and self.bye_at >= self.last_poll - 0.5 and now - self.bye_at > 2:
             return True
@@ -823,7 +865,7 @@ class App:
             # Closing the window leaves Netpoke on; the icon by the clock says so.
             if not self.told_in_tray:
                 self.told_in_tray = True
-                self.tray.balloon("Netpoke is still on", "Open it from this icon. Right-click to turn it off or quit.")
+                self.tray.balloon("Netpoke is still on", say("Open it from this icon. Right-click to turn it off or quit."))
             return
         # Nothing is running, or there is no icon (the page warned first).
         self.shutdown(stop_sessions=True)
@@ -871,7 +913,7 @@ def make_handler(app, token, host_ok):
                     except Exception as e:  # noqa: BLE001 - the page shows it and keeps polling
                         return self._send(500, {"error": f"{type(e).__name__}: {e}"})
                 if path == "/api/ping":
-                    return self._send(200, {"ok": True, "pid": os.getpid()})
+                    return self._send(200, {"ok": True, "pid": os.getpid(), "ending": app.ending()})
                 return self._send(404, {"error": "not found"})
             if not self._allowed(False):
                 return self._send(403, b"forbidden", "text/plain")
@@ -927,9 +969,17 @@ def make_handler(app, token, host_ok):
     return Handler
 
 
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """Without HTTPServer's look-up of our own name: nobody uses it, it can take seconds, and on a
+        Mac asking the network for it may bring up a permission question."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def serve(app, port=0):
     token = secrets.token_urlsafe(24)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), None)
+    httpd = _Server(("127.0.0.1", port), None)
     port = httpd.server_address[1]
     httpd.RequestHandlerClass = make_handler(app, token, {f"127.0.0.1:{port}"})
     httpd.daemon_threads = True

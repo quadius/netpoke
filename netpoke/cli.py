@@ -29,7 +29,7 @@ import sys
 import tempfile
 import time
 
-from . import hostdial, oldname, winlaunch
+from . import hostdial, maclaunch, oldname, winlaunch
 from .ca import build_bundle, init_ca
 from .policy import Policy, load_config
 
@@ -42,11 +42,14 @@ TOR_PORT = 9050
 
 
 IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 
 
 def state_dir():
     if IS_WINDOWS:
         return winlaunch.state_dir()
+    if IS_MAC:
+        return maclaunch.state_dir()
     return os.environ.get("NETPOKE_STATE") or os.path.join(
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "netpoke")
 
@@ -54,6 +57,8 @@ def state_dir():
 def user_config_path():
     if IS_WINDOWS:
         return winlaunch.config_path()
+    if IS_MAC:
+        return maclaunch.config_path()
     return os.environ.get("NETPOKE_CONFIG") or os.path.join(
         os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "netpoke", "config.json")
 
@@ -89,7 +94,8 @@ def ensure_config(p):
     if not os.path.exists(p):
         os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
         base = load_defaults()
-        base.setdefault("apps", winlaunch.default_apps() if IS_WINDOWS else copy.deepcopy(DEFAULT_APPS))
+        base.setdefault("apps", winlaunch.default_apps() if IS_WINDOWS else maclaunch.default_apps() if IS_MAC
+                        else copy.deepcopy(DEFAULT_APPS))
         save_config(p, base)
         return p
     try:
@@ -850,6 +856,13 @@ def browser_preflight(cmd, cfg):
 
 def friendly_run(cmd, cfg_path, *, app=None, tor=None, verbose=False, label=None, system=False,
                  host_net=False, debug_net=False, restart=False):
+    if IS_MAC:
+        use_tor = bool(tor) if tor is not None else bool(app and app.get("tor"))
+        rc = maclaunch.run(cmd, effective_config(load_config(cfg_path), app), tor=use_tor, verbose=verbose,
+                           label=label, force_system=system, restart=restart, cfg_path=cfg_path)
+        if rc not in (0, 130) and not maclaunch.is_command(cmd):
+            print("netpoke: to share what happened: netpoke report", file=sys.stderr)
+        return rc
     if host_net and not IS_WINDOWS:
         # Test/compatibility mode: the program stays on the normal network (no namespace, no
         # pasta); its HTTPS reaches the proxy through proxy environment variables.
@@ -1036,8 +1049,44 @@ Files: config {cfg}
 """
 
 
+HELP_MAC = """\
+netpoke - find out how a network restricts traffic, and run programs through what still works (Mac)
+
+Everyday:
+  netpoke app                         open the Netpoke app
+  netpoke on                          turn netpoke on for every program that follows the
+                                      Mac's proxy setting, until you press Ctrl-C
+  netpoke off                         undo the proxy setting if a run was killed
+  netpoke roblox / steam              Roblox, Steam
+  netpoke chrome / edge / firefox     a browser (quit it first)
+  netpoke <app or program> [args...]  any app by name or path (Discord, "/path/to/Some App.app"),
+                                      or a command such as curl
+  netpoke --restart <app>             the app is already open: quit it, reopen it here
+  add --tor to any of these           also use a private Tor exit for sites nothing else reaches
+
+Blocked sites:
+  netpoke diagnose <site>             find out how this network treats a site, step by step
+  netpoke check <host>...             show whether a site is blocked and what will be used
+  netpoke exclude [<site or app>] [--remove]   sites and apps ("Some App.app") that skip netpoke
+  netpoke hosts | block <domain> | unblock <domain>
+
+Apps:
+  netpoke apps | add-app <name> -- <program...> | remove-app <name>
+
+Other:
+  netpoke doctor                      check the setup
+  netpoke report                      zip the recent logs and settings (personal data removed)
+                                      to share with whoever helps you
+  netpoke uninstall                   how to remove Netpoke (settings are kept)
+  Options before the program:  -v (log live)  --tor  --system (use the Mac's proxy setting)
+                               --restart (quit the app's open copy first)
+Files: config {cfg}
+       state  {state}
+"""
+
+
 def cmd_help(_args=None):
-    print((HELP_WINDOWS if IS_WINDOWS else HELP).format(cfg=user_config_path(), state=state_dir()))
+    print((HELP_WINDOWS if IS_WINDOWS else HELP_MAC if IS_MAC else HELP).format(cfg=user_config_path(), state=state_dir()))
     return 0
 
 
@@ -1099,6 +1148,8 @@ def _norm_domain(d):
 
 
 def cmd_block(args):
+    if IS_MAC and args.decoy:
+        sys.exit("netpoke: the relay (--relay) does not exist on a Mac.")
     path = default_config(args.config)
     cfg = raw_config(path)
     before = _relay_sites(cfg)
@@ -1180,7 +1231,7 @@ def cmd_apps(args):
         print("No saved apps. Add one with: netpoke add-app NAME -- COMMAND...")
     for name, app in apps.items():
         exe = app["cmd"][0]
-        ok = shutil.which(exe) and (exe != "flatpak" or _flatpak_installed(flatpak_app_id(app["cmd"])))
+        ok = maclaunch.locate(exe) if IS_MAC else shutil.which(exe) and (exe != "flatpak" or _flatpak_installed(flatpak_app_id(app["cmd"])))
         flags = " [tor]" if app.get("tor") else ""
         print(f"  {name:12} {app.get('description', ' '.join(app['cmd'])):36}{flags}"
               + ("" if ok else "  (not installed)"))
@@ -1396,6 +1447,8 @@ def cmd_report(args):
     cfg_path = default_config(getattr(args, "config", None))
     if IS_WINDOWS:
         doctor = lambda: winlaunch.doctor(cfg_path)          # noqa: E731
+    elif IS_MAC:
+        doctor = lambda: maclaunch.doctor(cfg_path)          # noqa: E731
     else:
         doctor = lambda: cmd_doctor(argparse.Namespace(config=getattr(args, "config", None)))  # noqa: E731
     print("netpoke: collecting logs and settings (this takes a few seconds)...", file=sys.stderr)
@@ -1445,7 +1498,7 @@ def cmd_diagnose(args):
 
 
 def cmd_exclude(args):
-    """netpoke exclude [site or program.exe] [--remove]"""
+    """netpoke exclude [site, program.exe or "App.app"] [--remove]"""
     from .exclusions import normalise_site
     path = default_config(args.config)
     cfg = raw_config(path)
@@ -1465,6 +1518,12 @@ def cmd_exclude(args):
         ex["apps"] = [a for a in ex["apps"] if (a.get("exe") or "").lower() != exe]
         if not args.remove:
             ex["apps"].append({"exe": exe, "name": exe[:-4]})
+        item = exe
+    elif IS_MAC and item.rstrip("/").endswith(".app"):
+        exe = maclaunch.app_key(item)
+        ex["apps"] = [a for a in ex["apps"] if (a.get("exe") or "").lower() != exe]
+        if not args.remove:
+            ex["apps"].append({"exe": exe, "name": os.path.basename(args.item.strip().rstrip("/"))[:-4]})
         item = exe
     else:
         try:
@@ -1544,7 +1603,8 @@ def build_parser():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    oldname.adopt_settings(user_config_path())
+    if not IS_MAC:                      # there was no Bypass for Mac
+        oldname.adopt_settings(user_config_path())
     # leading options shared by the friendly launcher
     verbose, tor, config, system, host_net, debug_net = False, None, None, False, False, False
     restart = False
@@ -1564,6 +1624,8 @@ def main(argv=None):
             debug_net = True
         elif a == "--restart":
             restart = True
+        elif a == "--restore" and IS_MAC:       # what the app's sign-in entry asks for
+            argv.insert(0, "off")
         elif a == "--config" and argv:
             config = argv.pop(0)
         elif a.startswith("--config="):
@@ -1578,6 +1640,8 @@ def main(argv=None):
     head = argv[0]
     if head == "app":
         # The desktop app (the same as the Start-menu "Netpoke").
+        if IS_MAC and not argv[1:] and maclaunch.app_bundle():
+            return subprocess.run([maclaunch.OPEN, maclaunch.app_bundle()]).returncode
         from .gui.__main__ import main as app_main
         return app_main(argv[1:])
     if IS_WINDOWS:
@@ -1598,6 +1662,18 @@ def main(argv=None):
             sys.exit("usage: netpoke autostart steam | netpoke autostart --off")
         if head in LINUX_ONLY:
             print(f"netpoke: '{head}' is not needed on Windows (see: netpoke help).", file=sys.stderr)
+            return 0
+    if IS_MAC:
+        if head == "on":
+            cfg_path = default_config(config)
+            return maclaunch.run([], effective_config(load_config(cfg_path)), tor=bool(tor) or "--tor" in argv,
+                                 verbose=verbose, hold=True, cfg_path=cfg_path)
+        if head == "off":
+            return maclaunch.turn_off(stop="--stop" in argv)
+        if head == "doctor":
+            return maclaunch.doctor(default_config(config))
+        if head in LINUX_ONLY | WINDOWS_ONLY | {"relay"}:
+            print(f"netpoke: '{head}' is not needed on a Mac (see: netpoke help).", file=sys.stderr)
             return 0
     if head not in SUBCOMMANDS and head != "--":
         # `netpoke firefox --tor` should work too. A literal --tor for the app: netpoke -- app --tor
@@ -1630,7 +1706,8 @@ def main(argv=None):
         return friendly_run(list(app["cmd"]) + argv[1:], cfg_path, app=app, tor=tor,
                             verbose=verbose, label=head.lower(), system=system, host_net=host_net,
                             debug_net=debug_net, restart=restart)
-    if shutil.which(head) or os.path.isfile(head) or (IS_WINDOWS and winlaunch.locate(head)):
+    if shutil.which(head) or os.path.isfile(head) or (IS_WINDOWS and winlaunch.locate(head)) \
+            or (IS_MAC and maclaunch.locate(head)):
         return friendly_run(argv, cfg_path, tor=tor, verbose=verbose, system=system, host_net=host_net,
                             debug_net=debug_net, restart=restart)
     sys.exit(f"netpoke: '{head}' is not a netpoke command, a saved app, or a program on your PATH.\n"

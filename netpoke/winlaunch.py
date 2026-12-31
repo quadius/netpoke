@@ -334,6 +334,9 @@ def command_line(pid):
 def process_created(pid):
     """When a process was created (a number), or None. With the PID it identifies a process
     for sure: process ids are reused, never the pair."""
+    if sys.platform == "darwin":
+        from .macproc import process_created as created
+        return created(pid)
     if not IS_WINDOWS:
         try:
             with open(f"/proc/{pid}/stat") as fh:
@@ -764,7 +767,7 @@ class SystemProxy:
         now = self.reg.read()
         if (now.get("ProxyServer") or [None])[0] != f"127.0.0.1:{port}" or \
                 (now.get("ProxyEnable") or [0])[0] != 1:
-            # Never start the program on a setting that did not take: it would netpoke nothing.
+            # Never start the program on a setting that did not take: nothing would go through netpoke.
             self._restore(self._load() or {"values": saved})
             raise RuntimeError("Windows did not accept the proxy setting (a policy or another "
                                "program may control it)")

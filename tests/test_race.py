@@ -1,4 +1,5 @@
 """The race: parallel methods, certificate check, per-network memory. No network needed."""
+import subprocess
 import os
 import socket
 import sys
@@ -112,6 +113,13 @@ def test_policy_remembers_per_network_and_forgets_after_two_failures(tmp_path, m
                                      ("127.0.0.1", False), ("::1", False), ("1.1.1.1", False)])
 def test_sinkhole(ip, sink):
     assert is_sinkhole(ip) is sink
+
+
+def test_netid_is_known_right_after_the_computer_started():
+    r = subprocess.run([sys.executable, "-c", "import time; time.monotonic = lambda: 5.0\n"
+                        "from netpoke import netid; print(netid.current())"], capture_output=True, text=True,
+                       cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert len(r.stdout.strip()) == 8 and "unknown" not in r.stdout, r.stderr
 
 
 def test_netid_is_short_and_stable():

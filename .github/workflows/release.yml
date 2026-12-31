@@ -4,10 +4,10 @@ name: release
 #
 #   1. You change the version in pyproject.toml (and netpoke/__init__.py) and push to main.
 #   2. The "tests" workflow builds the files and tests them (the installer is installed,
-#      used and uninstalled on a real Windows machine).
+#      used and uninstalled on a real Windows machine; the Mac app is used on real Macs).
 #   3. When "tests" succeeded, this workflow checks whether release v<version> exists. If
 #      not, it publishes exactly the files that run built and tested: Netpoke-Setup-<v>.exe,
-#      netpoke-windows.zip, netpoke-linux.pyz and SHA256SUMS.txt.
+#      netpoke-windows.zip, Netpoke-<v>.dmg, netpoke-linux.pyz and SHA256SUMS.txt.
 #
 # Pushes that keep the same version change nothing (the release already exists). To publish
 # again by hand: Actions > release > Run workflow (optionally with a tests run id).
@@ -82,10 +82,12 @@ jobs:
             exit 1
           fi
           echo "version=$ver" >> "$GITHUB_OUTPUT"
-          # Complete = published (not a draft) with all four files. A release left incomplete
-          # by an interrupted run is removed and made again, instead of blocking forever.
+          # Complete = published (not a draft) with all five files (four in versions before the
+          # Mac app). A release left incomplete by an interrupted run is removed and made again,
+          # instead of blocking forever.
+          files=5; [ -d release/mac ] || files=4
           if info=$(gh release view "v$ver" --json isDraft,assets -q '"\(.isDraft) \(.assets|length)"' 2>/dev/null); then
-            if [ "$info" = "false 4" ]; then
+            if [ "$info" = "false $files" ]; then
               echo "Release v$ver already exists: nothing to do."
               echo "exists=true" >> "$GITHUB_OUTPUT"
               exit 0
@@ -120,6 +122,15 @@ jobs:
           github-token: ${{ github.token }}
           path: dist
 
+      - name: Download the Mac app the tests built and used
+        if: steps.ver.outputs.exists == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          name: mac
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+          path: dist
+
       - name: Check the files and write checksums
         if: steps.ver.outputs.exists == 'false'
         env:
@@ -127,10 +138,11 @@ jobs:
         run: |
           cd dist
           ls -l
-          for f in "Netpoke-Setup-$VER.exe" netpoke-windows.zip netpoke-linux.pyz; do
+          files=("Netpoke-Setup-$VER.exe" netpoke-windows.zip "Netpoke-$VER.dmg" netpoke-linux.pyz)
+          for f in "${files[@]}"; do
             [ -s "$f" ] || { echo "::error::missing $f in the tests run's files"; exit 1; }
           done
-          sha256sum "Netpoke-Setup-$VER.exe" netpoke-windows.zip netpoke-linux.pyz > SHA256SUMS.txt
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Release notes
@@ -151,7 +163,23 @@ jobs:
             echo "No administrator rights are needed. Installing over an older version keeps your"
             echo "settings. Remove it in Settings > Apps > Installed apps > Netpoke."
             echo
-            echo "Other files: **netpoke-windows.zip** is the portable Windows version (unzip, then"
+            echo "## Install on a Mac"
+            echo
+            echo "For macOS 12 or later, on Apple silicon and Intel."
+            echo
+            echo "1. Download **Netpoke-$VER.dmg** below, open it and drag **Netpoke** to **Applications**."
+            echo "2. Open Netpoke from Applications once. macOS says it can't check the app: it is not"
+            echo "   signed or notarised by Apple. Close that message."
+            echo "3. Open **System Settings > Privacy & Security**, scroll down to the line about Netpoke"
+            echo "   and click **Open Anyway**. This is needed once per version."
+            echo "4. Turn on the switch. Netpoke stays in the menu bar while it is on."
+            echo
+            echo "The Mac app is new and has been tested on GitHub's Macs only. To update, quit Netpoke and"
+            echo "replace the app in Applications; your settings are kept."
+            echo
+            echo "## Other files"
+            echo
+            echo "**netpoke-windows.zip** is the portable Windows version (unzip, then"
             echo "*Open Netpoke.cmd*); **netpoke-linux.pyz** is for Linux (\`python3 netpoke-linux.pyz install\`)."
             echo "**SHA256SUMS.txt** lets you check that a download is complete."
             echo
@@ -175,5 +203,5 @@ jobs:
           LATEST: ${{ steps.ver.outputs.latest }}
         run: |
           gh release create "v$VER" --target "$SHA" --title "Netpoke $VER" --notes-file notes.md --latest="$LATEST" \
-            "dist/Netpoke-Setup-$VER.exe" dist/netpoke-windows.zip dist/netpoke-linux.pyz dist/SHA256SUMS.txt
+            "dist/Netpoke-Setup-$VER.exe" dist/netpoke-windows.zip "dist/Netpoke-$VER.dmg" dist/netpoke-linux.pyz dist/SHA256SUMS.txt
           gh release view "v$VER"

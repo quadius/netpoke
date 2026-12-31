@@ -18,9 +18,9 @@ blocked.example: Blocked by name (SNI filtering)
 ```
 
 It can also apply what it finds: a local proxy picks, for each site, the first connection method
-that reaches the real server, for one program or a whole PC. There is no VPN and no remote server.
+that reaches the real server, for one program or a whole computer. There is no VPN and no remote server.
 
-Python standard library only. Linux and Windows. [How filtering works, and how to tell the kinds
+Python standard library only. Linux, Windows and macOS. [How filtering works, and how to tell the kinds
 apart](docs/HOW-FILTERING-WORKS.md) explains the ideas.
 
 ## How it works
@@ -40,8 +40,8 @@ apart](docs/HOW-FILTERING-WORKS.md) explains the ideas.
   the app sees the site's own certificate. The optional relay is the exception; it is limited by
   X.509 name constraints to the sites you list and says so before it is set up.
 - **Smallest possible footprint.** Linux: one program in a rootless network namespace (`pasta`,
-  `nftables`). Windows: a proxy on 127.0.0.1, with the previous proxy setting restored exactly,
-  even after a crash or reboot. No administrator rights, no driver.
+  `nftables`). Windows and macOS: a proxy on 127.0.0.1, with the previous proxy setting restored
+  exactly, even after a crash or reboot. No driver or extension, nothing that runs as administrator.
 - **It steps aside.** Local addresses, sites and apps you exclude, and sites it can't verify get
   their normal connection.
 
@@ -54,6 +54,22 @@ every connection and the method it took, and the diagnosis above.
 
 Download `Netpoke-Setup-<version>.exe` from **Releases**. It isn't code-signed, so SmartScreen warns
 first (More info > Run anyway). Python is included. `netpoke-windows.zip` is the portable version.
+
+## The Mac app
+
+The same app for macOS 12 and later, on Apple silicon and Intel: a menu bar icon, one window, the
+same exclusions and diagnosis. The switch uses the Mac's proxy setting.
+
+<img src="docs/images/mac.png" width="290" alt="The Mac app: one switch and the exclusions">
+
+1. Download `Netpoke-<version>.dmg` from **Releases**, open it and drag Netpoke to Applications.
+2. Open it once. macOS says it can't check the app; close that message.
+3. **System Settings > Privacy & Security**, scroll down, **Open Anyway**.
+
+Step 3 is needed because the app is **not signed or notarised by Apple**: Apple hasn't looked at it,
+and nobody but this repository vouches for it. `SHA256SUMS.txt` shows whether your download is the
+file that was built and tested here. So far the Mac app has been **tested on GitHub's Macs only**,
+not on a restricted network or in daily use.
 
 ## Linux
 
@@ -76,11 +92,12 @@ run inside it.
 | [`probe.py`](netpoke/probe.py), [`race.py`](netpoke/race.py) | Splitting a ClientHello at TCP or TLS level, HelloRetryRequest, racing verified handshakes |
 | [`x509lite.py`](netpoke/x509lite.py) | A small DER/X.509 encoder: name-constrained CA and leaf certificates without dependencies |
 | [`winlaunch.py`](netpoke/winlaunch.py), [`wintcp.py`](netpoke/wintcp.py) | Win32 through `ctypes`: proxy setting with crash recovery, mapping a socket to its process |
-| [`gui/`](netpoke/gui) | A local web UI behind a token, Host check and strict CSP; tray icon without a toolkit |
+| [`macproc.py`](netpoke/macproc.py), [`macproxy.py`](netpoke/macproxy.py) | The same on macOS: `libproc` and `networksetup`, for every network service, without a helper |
+| [`gui/`](netpoke/gui) | A local web UI behind a token, Host check and strict CSP; tray icon without a toolkit; on a Mac a small [Swift shell](release/mac/Netpoke.swift) |
 
-Tests run on every push, on Linux and on real Windows: unit tests, a simulated name filter in front
-of a real site with real browsers, and the installer from install to uninstall. A new version is
-released only if they pass.
+Tests run on every push, on Linux and on real Windows and Mac machines: unit tests, a simulated name
+filter in front of a real site with real browsers, the Windows installer from install to uninstall,
+and the Mac app from its disk image. A new version is released only if they pass.
 
 ```bash
 python3 -m pytest tests                       # no network needed
@@ -89,7 +106,8 @@ NETPOKE_INTEGRATION=1 python3 -m pytest tests # live tests too (pasta, nft, netw
 
 ## Limits
 
-- Programs that ignore every proxy setting can't be followed on Windows. netpoke lists them.
+- Programs that ignore every proxy setting can't be followed on Windows and macOS. netpoke lists them.
+- On a Mac, an account that isn't an administrator is asked for an administrator's password when the switch is used.
 - UDP (games, QUIC) is not touched.
 - A filter that reassembles the whole handshake, or blocks by address, is recognised, but splitting
   doesn't get past it.

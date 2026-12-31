@@ -110,7 +110,7 @@ def independent_addresses(host, timeout=5):
     for ip in ("1.1.1.1", "1.0.0.1"):
         try:
             raw = socket.create_connection((ip, 443), timeout=timeout)
-            with ssl.create_default_context().wrap_socket(raw, server_hostname="cloudflare-dns.com") as s:
+            with probe.public_context().wrap_socket(raw, server_hostname="cloudflare-dns.com") as s:
                 s.settimeout(timeout)
                 s.sendall(f"GET /dns-query?name={host}&type=A HTTP/1.1\r\nHost: cloudflare-dns.com\r\n"
                           "Accept: application/dns-json\r\nConnection: close\r\n\r\n".encode())

@@ -21,6 +21,7 @@ ALLOW=(
   tests/test_units.py tests/test_cli.py tests/test_integration.py tests/test_windows.py
   tests/test_gui.py tests/test_pkt.py tests/test_relay.py tests/test_hops.py
   tests/test_race.py tests/test_exclusions.py tests/test_diagnose.py tests/test_oldname.py tests/fake_dpi.py
+  tests/test_macproc.py tests/test_macos.py tests/test_macshell.py tests/test_gui_mac.py tests/mac_app.py
   tests/fake_socks5.py tests/ipv6_echo.py tests/clients
 )
 for f in "${ALLOW[@]}"; do
@@ -32,6 +33,7 @@ mkdir -p "$STAGE/docs" && cp docs/*.md "$STAGE/docs/"
 mkdir -p "$STAGE/release/windows" && cp release/PKGBUILD "$STAGE/release/PKGBUILD"
 cp release/windows/install.ps1 release/windows/netpoke.iss release/windows/build-installer.ps1 \
    release/windows/make_icon.py "$STAGE/release/windows/"
+cp -r release/mac "$STAGE/release/mac"      # sources; the .dmg itself is built on a Mac (mac.yml)
 find "$STAGE" -depth -name '__pycache__' -exec rm -rf {} +
 
 # Safety net: refuse to ship secrets or personal paths.

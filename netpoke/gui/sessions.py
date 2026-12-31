@@ -21,6 +21,8 @@ import threading
 import time
 
 from ..sessionlink import read_status
+from . import mac
+from .mac import say
 
 IS_WINDOWS = sys.platform == "win32"
 NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
@@ -145,9 +147,9 @@ class LogWatch:
         if not total and not self.failed:
             hint = ""
             if waited > 45 and app_only:
-                hint = (f" Nothing has connected yet. If {app_name} is open and still offline, it may "
-                        "ignore per-app settings: stop it and start it with \"Use the Windows proxy "
-                        "setting\" under Options.")
+                hint = say(f" Nothing has connected yet. If {app_name} is open and still offline, it may "
+                            "ignore per-app settings: stop it and start it with \"Use the Windows proxy "
+                            "setting\" under Options.")
             return "checking", "Checking connection", f"Waiting for {app_name} to connect.{hint}"
         if bad and len(bad) >= max(3, len(ok)):
             hosts = sorted({e[3] for e in bad})[:3]
@@ -165,7 +167,7 @@ class LogWatch:
 # ---------------------------------------------------------------------------- errors
 
 _NOISE = ("starting ", "note:", "details in", "to share what happened", "waiting for tor",
-          "restored the windows proxy", "stop requested", "--host-net:", "on. programs")
+          "restored the windows proxy", "restored the mac's proxy", "stop requested", "--host-net:", "on. programs")
 
 
 def last_message(output):
@@ -187,28 +189,28 @@ def explain(message, name):
     """A plain-words problem for a message from the netpoke command: {text, action}."""
     low = message.lower()
     if "steam is already open outside netpoke" in low:
-        return {"text": "Steam is already open, so Netpoke can't connect it. Netpoke can close Steam "
-                        "cleanly (as Steam > Exit does) and open it again through Netpoke.",
+        return {"text": say("Steam is already open, so Netpoke can't connect it. Netpoke can close Steam "
+                            "cleanly (as Steam > Exit does) and open it again through Netpoke."),
                 "action": "restart", "action_label": "Close Steam and start again"}
     if "already open through netpoke" in low:
         return {"text": f"{name} is already running through Netpoke (for example, started when you "
                         "signed in). Nothing else to do."}
     if "already open outside netpoke" in low:
-        return {"text": f"{name} is already open. Close it completely (check the system tray too), "
-                        "then press Start again."}
+        return {"text": say(f"{name} is already open. Close it completely (check the system tray too), "
+                            "then press Start again.")}
     if "is not installed where netpoke looks" in low:
-        return {"text": f"{name} wasn't found on this PC. Choose its program file with Browse."}
+        return {"text": say(f"{name} wasn't found on this PC. Choose its program file with Browse.")}
     if "microsoft store" in low:
         return {"text": "Roblox from the Microsoft Store can't use Netpoke, because Store apps may not "
                         "connect to programs on this PC. Install Roblox from roblox.com instead."}
-    if "another netpoke run is using the windows proxy setting" in low:
-        return {"text": "Another session is already using the Windows proxy setting. Stop it first."}
-    if "did not accept the proxy setting" in low:
+    if re.search("another netpoke run is using the (?:windows|mac's) proxy setting", low):
+        return {"text": say("Another session is already using the Windows proxy setting. Stop it first.")}
+    if "did not accept the proxy setting" in low and not mac.IS_MAC:
         return {"text": "Windows didn't accept the proxy setting (an organisation policy or another "
                         "program controls it), so the app was not started."}
-    if "needs tor.exe" in low:
-        return {"text": "Tor fallback is on, but Tor isn't installed. Turn it off in Settings, or "
-                        "install the Tor Expert Bundle."}
+    if "needs tor.exe" in low or low.startswith("--tor needs tor"):
+        return {"text": say("Tor fallback is on, but Tor isn't installed. Turn it off in Settings, or "
+                            "install the Tor Expert Bundle.")}
     if "tor did not finish connecting" in low:
         return {"text": "Tor couldn't connect, so the app was not started. Try again, or turn off "
                         "Tor fallback in Settings."}
@@ -223,6 +225,8 @@ def explain(message, name):
                         "finishing). Try again when it's done."}
     if not message:
         return {"text": f"Netpoke stopped unexpectedly before {name} could start."}
+    if mac.IS_MAC:
+        return {"text": mac.sentence(message)}
     # Unknown: show what netpoke said, minus command-line advice that doesn't apply here.
     text = re.sub(r"\s*\(?(?:run|try|use)?:?\s*`?netpoke [a-z-]+[^.;)]*`?\)?", "", message, flags=re.I)
     return {"text": text.strip() or message}
@@ -336,12 +340,19 @@ class Session:
 
     def stop(self):
         """Ask the run to stop: it closes its program and undoes its changes itself."""
-        self.stop_asked = True
+        again, self.stop_asked = self.stop_asked, True
         try:
             open(self._p("stop"), "w").close()
         except OSError:
             pass
-        if not IS_WINDOWS and self.alive():
+        if mac.IS_MAC:
+            # Once, and to the run alone: it may be busy putting the proxy setting back.
+            if not again and self.alive():
+                try:
+                    os.kill(self.pid(), signal.SIGINT)
+                except (OSError, TypeError):
+                    pass
+        elif not IS_WINDOWS and self.alive():
             try:
                 # SIGINT: the run cleans up as after Ctrl-C (SIGTERM would skip that).
                 os.killpg(self.pid(), signal.SIGINT)
@@ -389,19 +400,25 @@ class Session:
         if phase == "done":
             rc = self.exit_code()
             d["rc"] = rc
-            if self.stop_asked or rc in (0, 130):
+            not_undone = mac.IS_MAC and "could not be put back" in last_message(self.output())
+            kept = mac.IS_MAC and self.spec.get("hold") and re.search(
+                "another network location|another program changed", last_message(self.output()))
+            if (self.stop_asked or rc in (0, 130)) and not not_undone:
                 closed = st.get("app_closed")
                 d["state"] = {"level": "stopped", "label": "Stopped",
                               "detail": (f"{name} was still open and stays open without Netpoke."
                                          if closed == "left" else
                                          f"{name} has closed and Netpoke is off." if not self.spec.get("hold")
-                                         else "The Windows proxy setting is back to what it was.")}
+                                         else mac.sentence(last_message(self.output())) if kept
+                                         else say("The Windows proxy setting is back to what it was."))}
             else:
                 msg = last_message(self.output())
                 problem = explain(msg, name)
                 if not msg and (st.get("app_pid") or self.spec.get("hold")):
-                    problem = {"text": "Netpoke stopped unexpectedly. If apps are offline now, use "
-                                       "Restore Windows proxy settings."}
+                    problem = {"text": say("Netpoke stopped unexpectedly. If apps are offline now, use "
+                                           "Restore Windows proxy settings.") if not mac.IS_MAC else
+                               # The watchdog puts it back; if that failed, the page offers it.
+                               "Netpoke stopped unexpectedly. Turn it on again to go on."}
                 d["state"] = {"level": "failed",
                               "label": "Couldn't start" if not st.get("app_pid") and not d["hold"]
                               else "Stopped with a problem",
@@ -411,7 +428,7 @@ class Session:
         elif self.stop_asked or phase == "stopping":
             d["state"] = {"level": "busy", "label": "Stopping",
                           "detail": f"Asking {name} to close, then turning Netpoke off."
-                          if not self.spec.get("hold") else "Restoring the Windows proxy setting."}
+                          if not self.spec.get("hold") else say("Restoring the Windows proxy setting.")}
         elif phase == "restarting":
             d["state"] = {"level": "busy", "label": "Restarting",
                           "detail": f"Closing the open {name} first"
@@ -448,6 +465,11 @@ def around_netpoke(path):
     out = {}
     for prog, n in summarize(path).items():
         low = prog.lower()
+        if mac.IS_MAC:
+            name = mac.around(prog)
+            if name:
+                out[name] = out.get(name, 0) + n
+            continue
         if low in _QUIET or low.startswith("pid "):
             continue
         name = _NICE.get(low) or (prog[:-4] if low.endswith(".exe") else prog)
@@ -493,10 +515,10 @@ class Manager:
             sys_old = s.spec.get("scope") == "system" or s.spec.get("hold")
             if sys_new and sys_old:
                 if spec.get("hold"):
-                    return (f"While {s.spec.get('name')} runs through Netpoke, every app that follows "
-                            "the Windows proxy setting already uses Netpoke.")
-                return (f"{s.spec.get('name')} is already using the Windows proxy setting. Only one "
-                        "session at a time can use it: stop that one first.")
+                    return say(f"While {s.spec.get('name')} runs through Netpoke, every app that follows "
+                                "the Windows proxy setting already uses Netpoke.")
+                return say(f"{s.spec.get('name')} is already using the Windows proxy setting. Only one "
+                            "session at a time can use it: stop that one first.")
         return None
 
     def start(self, spec):
@@ -519,10 +541,10 @@ class Manager:
         threading.Thread(target=self._reap, args=(s,), daemon=True).start()
         return s
 
-    def _reap(self, s, timeout=100):
+    def _reap(self, s, timeout=None):
         """A run that does not finish its own cleanup in time is ended; then its leftover
         proxy setting, if any, is restored by the app."""
-        for _ in range(timeout):
+        for _ in range(timeout or self.patience()):
             if not s.alive():
                 return
             time.sleep(1)
@@ -533,10 +555,15 @@ class Manager:
 
     after_force = None
 
-    def stop_all(self, wait=100):
+    @staticmethod
+    def patience():
+        """Seconds a run gets to end. On a Mac it may be waiting for a password to be typed."""
+        return 660 if mac.IS_MAC else 100
+
+    def stop_all(self, wait=None):
         for s in self.running():
             s.stop()
-        end = time.time() + wait
+        end = time.time() + (wait or self.patience())
         while time.time() < end and self.running():
             time.sleep(0.5)
         for s in self.running():

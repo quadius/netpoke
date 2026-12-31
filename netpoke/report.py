@@ -1,7 +1,7 @@
 """`netpoke report`: one zip with what is needed to see why a program does not work.
 
 Contents: the last runs' logs (proxy, hop report, direct connections, pasta), the doctor
-output, learned verdicts, the blocked-site rules, the proxy settings (Windows), the system
+output, learned verdicts, the blocked-site rules, the proxy settings (Windows, Mac), the system
 facts that decide whether packet capture can work, and the apps' own logs. User names, home
 paths, SteamIDs, e-mail addresses and anything that looks like a token or cookie are removed.
 netpoke never uploads the report; the user decides whom to send it to.
@@ -22,6 +22,7 @@ import zipfile
 from . import wintcp
 
 IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
 RUNS = 3
 TAIL = 2 * 1024 * 1024          # bytes kept from the end of each log
 
@@ -54,10 +55,27 @@ def personal_names():
         v = os.environ.get(var)
         if v and len(v) >= 3:
             out.add(v)
+    if IS_MAC:
+        out |= mac_names()
     base = os.path.basename(home)
     if len(base) >= 3:
         out.add(base)
     return sorted(out, key=len, reverse=True)
+
+
+def mac_names():
+    """A Mac is usually named after its owner ("Kim's MacBook Air", kims-macbook-air.local), and the
+    account holds the full name."""
+    out = {_run(["/usr/sbin/scutil", "--get", k]) for k in ("ComputerName", "LocalHostName", "HostName")}
+    out = {n for n in out if "\n" not in n and not n.startswith("(") and "not set" not in n}
+    out.add(socket.gethostname().removesuffix(".local"))
+    try:
+        import pwd
+        full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+        out |= {full, *full.split()}
+    except (ImportError, KeyError):
+        pass
+    return {n for n in out if len(n) >= 3 and n.lower() not in ("localhost", "mac", "macbook")}
 
 
 def own_addresses():
@@ -136,6 +154,10 @@ def app_log_files():
                  ("fishstrap", r"%LOCALAPPDATA%\Fishstrap\Logs\*.log", 3),
                  ("ubisoft", r"%ProgramFiles(x86)%\Ubisoft\Ubisoft Game Launcher\logs\launcher_log.txt", 1),
                  ("ubisoft", r"%LOCALAPPDATA%\Ubisoft Game Launcher\logs\*.txt", 3)]
+    elif IS_MAC:
+        sets = [("steam", f"~/Library/Application Support/Steam/logs/{f}", 1) for f in
+                ("connection_log.txt", "content_log.txt", "bootstrap_log.txt", "webhelper.txt")]
+        sets += [("roblox", "~/Library/Logs/Roblox/*.log", 3)]
     else:
         sets = [("steam", "~/.local/share/Steam/logs/connection_log.txt", 1),
                 ("steam", "~/.local/share/Steam/logs/content_log.txt", 1),
@@ -200,6 +222,24 @@ def windows_facts(sd):
         return {"status": winrelay.status(sd), "data": winrelay._load(sd)}
     facts["relay"] = _safe(relay)
     return facts
+
+
+def mac_facts(sd):
+    """macOS version, the proxy setting of every network service and the one in force."""
+    from . import maclaunch, macproxy
+    sp = macproxy.MacProxy(sd)
+    return {"platform": _safe(platform.platform), "machine": platform.machine(),
+            "python": sys.version.split()[0], "macos": _run(["/usr/bin/sw_vers"]),
+            "proxy_settings": _safe(lambda: sp.read(sp.services(disabled=True))),
+            "proxy_in_force": _run(["/usr/sbin/scutil", "--proxy"]),
+            "location": _safe(sp._location),
+            "vpn": _run(["/usr/sbin/scutil", "--nc", "list"]),
+            "administrator": _safe(sp.net.is_admin),
+            "proxy_backup": _safe(lambda: macproxy._read_json(sp.backup)),
+            "proxy_backup_other_locations": _safe(lambda: macproxy._read_json(sp.elsewhere)),
+            "running": _safe(lambda: sp.holder() is not None),
+            "sign_in_entry": _safe(maclaunch.launch_agent_mode), "app": _safe(maclaunch.app_bundle),
+            "proxy_env": {k: v for k, v in os.environ.items() if "proxy" in k.lower()}}
 
 
 def linux_facts():
@@ -268,7 +308,7 @@ def build(sd, cfg_path, doctor=None, out_dir=None, names=None):
         except (OSError, ValueError):
             put("config.json", "(no config file)")
         try:
-            facts = windows_facts(sd) if IS_WINDOWS else linux_facts()
+            facts = windows_facts(sd) if IS_WINDOWS else mac_facts(sd) if IS_MAC else linux_facts()
         except Exception as e:               # noqa: BLE001
             facts = {"error": f"{type(e).__name__}: {e}"}
         put("system.json", json.dumps(facts, indent=1, default=str))

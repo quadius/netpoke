@@ -8,6 +8,7 @@ import os
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 
 _lock = threading.Lock()
@@ -19,8 +20,9 @@ def _run(args, **kw):
 
 def pure_python():
     """Make certificates in Python (x509lite) when the openssl command is missing (the
-    Windows bundle), or when NETPOKE_PURE_X509=1 (tests)."""
-    return os.environ.get("NETPOKE_PURE_X509") == "1" or not shutil.which("openssl")
+    Windows bundle), on macOS (its openssl is an old LibreSSL without -addext), or when
+    NETPOKE_PURE_X509=1 (tests)."""
+    return os.environ.get("NETPOKE_PURE_X509") == "1" or sys.platform == "darwin" or not shutil.which("openssl")
 
 
 def init_ca(ca_dir, constrained_domains, cn="netpoke local CA", pure=None):

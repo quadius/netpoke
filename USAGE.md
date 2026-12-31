@@ -180,7 +180,57 @@ Settings are in `%APPDATA%\netpoke\config.json`, logs in
 - **Bloxstrap / Fishstrap** are started with `-player`, so Roblox opens directly instead
   of their settings window. netpoke stays on while Roblox updates itself and restarts.
 
+## On a Mac
+
+macOS 12 or later, Apple silicon or Intel. Open `Netpoke-<version>.dmg`, drag **Netpoke** to
+**Applications**, and open it from there (from the disk image it only asks to be moved).
+
+**The first time**, macOS says it can't check the app, because it isn't signed or notarised by Apple.
+Close that message, open **System Settings > Privacy & Security**, scroll down to the line about
+Netpoke and click **Open Anyway** (macOS shows it for about an hour after you tried; on macOS 12 it is
+in System Preferences > Security & Privacy > General). A new version may need this again.
+Leave Gatekeeper itself on; it protects you from everything else. The Mac app is new and has been
+tested on GitHub's Macs only.
+
+1. **Turn on the switch.** Every app that follows the Mac's proxy setting now goes through Netpoke.
+   It is set for each of your network services (Wi-Fi, Ethernet...), and exceptions you already
+   had keep working.
+2. Apps that were already open may keep their old connections: restart them.
+3. **Closing the window leaves Netpoke on**, as a menu bar icon. Turn it off or quit from there;
+   your previous setting, an automatic proxy script included, is then put back exactly.
+
+If Netpoke is killed, a small second process puts the setting back within seconds. After a power
+cut that happens when you next sign in; `netpoke off` does it by hand.
+
+macOS lets only an administrator change the proxy setting. On an account that isn't one, or with
+*Require an administrator password to access system-wide settings* on (Privacy & Security >
+Advanced), macOS asks for an administrator's password when Netpoke turns on, and again when it turns
+off. If you cancel the first, nothing changes. If you cancel the second, apps may stay offline until
+you open Netpoke again and restore the setting.
+
+**Exclusions**, **Settings** and **Developer mode** work as on Windows, above. What is different:
+there is no Ubisoft fix and no Microsoft Store entry, apps are chosen as `.app`, and Safari is
+recognised although a helper of macOS makes its connections.
+
+The command line is inside the app:
+
+```bash
+/Applications/Netpoke.app/Contents/Resources/netpoke doctor
+/Applications/Netpoke.app/Contents/Resources/netpoke diagnose example.com
+/Applications/Netpoke.app/Contents/Resources/netpoke off        # undo a proxy setting left behind
+```
+
+Settings are in `~/Library/Application Support/Netpoke`, the logs of runs in `state/runs` in that
+folder, and the app's own log in `~/Library/Logs/Netpoke`.
+
+**To remove it:** quit Netpoke from the menu bar icon, run
+`/Applications/Netpoke.app/Contents/Resources/netpoke uninstall` (it removes the sign-in entry), and
+move Netpoke to the Trash. Your settings stay in `~/Library/Application Support/Netpoke`, and logs in
+`~/Library/Logs/Netpoke`, until you delete them.
+
 ## Files
+
+On Linux (for Windows and Mac see above):
 
 - Settings: `~/.config/netpoke/config.json`
 - Logs of the last run: `~/.local/state/netpoke/last-run.log`
@@ -197,7 +247,7 @@ the web around netpoke.
 | Message | Meaning |
 |---|---|
 | `could not reach: <site>` | Use `netpoke --tor ...`, or `netpoke block <site> --tunnel` |
-| `missing required tools` | `netpoke doctor` shows what to install |
+| `missing required tools` | `netpoke doctor` shows what to install (Linux) |
 | `the local certificate authority was renewed` | You added a site; re-run `netpoke trust-browser ...` if you use a browser |
 | `Tor did not finish connecting` | Your network may block Tor at that moment; try again |
 | `could not reach: <site>` | Try `netpoke --tor <program>` for that program; some sites refuse every method except Tor |

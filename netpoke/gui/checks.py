@@ -15,17 +15,21 @@ import time
 from .. import proxy as proxymod
 from .. import winlaunch
 from ..policy import DEFAULTS, load_config
+from ..probe import public_context
+from . import mac
 
 IS_WINDOWS = sys.platform == "win32"
 
 
 def item(cid, title, state, text, fix=None, fix_label=None, details=None):
-    return {"id": cid, "title": title, "state": state, "text": text, "fix": fix,
-            "fix_label": fix_label, "details": details}
+    return {"id": cid, "title": mac.say(title), "state": state, "text": mac.say(text), "fix": fix,
+            "fix_label": fix_label and mac.say(fix_label), "details": details}
 
 
 def install_location():
     """Where this copy runs from: (kind, folder)."""
+    if mac.IS_MAC and mac.launcher().app_bundle():
+        return "installed", mac.launcher().app_bundle()
     from ..winsetup import dest_dir
     here = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
     if IS_WINDOWS and os.path.normcase(here) == os.path.normcase(dest_dir()):
@@ -35,21 +39,31 @@ def install_location():
     return "source", os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def system_proxy(sd, reg=None):
+    """The system's proxy setting, or None where there is none (Linux)."""
+    if mac.IS_MAC:
+        from .. import macproxy
+        return macproxy.MacProxy(sd)
+    return winlaunch.SystemProxy(sd, reg) if IS_WINDOWS or reg is not None else None
+
+
 def leftover_proxy(sd, reg=None):
     """True if a run that no longer exists left the Windows proxy setting changed."""
-    if not IS_WINDOWS and reg is None:
-        return False
-    sp = winlaunch.SystemProxy(sd, reg)
-    return os.path.exists(sp.backup) and not sp.holder()
+    sp = system_proxy(sd, reg)
+    if mac.IS_MAC:
+        return sp.leftover()
+    return bool(sp) and os.path.exists(sp.backup) and not sp.holder()
 
 
 def restore_proxy(sd, reg=None):
     """'restored', 'nothing', or 'busy' (a live session holds the setting)."""
-    if not IS_WINDOWS and reg is None:
+    sp = system_proxy(sd, reg)
+    if sp is None:
         return "nothing"                # there is no Windows proxy setting
-    sp = winlaunch.SystemProxy(sd, reg)
     if sp.holder():
         return "busy"
+    if mac.IS_MAC:
+        return "restored" if sp.recover(others=True) else "nothing"
     if not os.path.exists(sp.backup):
         return "nothing"
     sp.recover()
@@ -67,7 +81,7 @@ def run_checks(sd, cfg_path, version, reg=None):
                     if ok_py else "This copy of Netpoke uses a Python that is too old. Reinstall Netpoke.",
                     details=folder))
     out.append(_service_check(sd))
-    if IS_WINDOWS or reg is not None:
+    if IS_WINDOWS or reg is not None or mac.IS_MAC:
         if leftover_proxy(sd, reg):
             out.append(item("proxy", "Windows proxy setting", "error",
                             "An earlier session ended without putting your Windows proxy setting back. "
@@ -76,6 +90,7 @@ def run_checks(sd, cfg_path, version, reg=None):
         else:
             out.append(item("proxy", "Windows proxy setting", "ok",
                             "Nothing left over: the setting is as you (or Windows) set it."))
+    if IS_WINDOWS or reg is not None:
         try:
             if (reg or winlaunch.WinReg()).per_machine_policy():
                 out.append(item("policy", "Organisation policy", "warn",
@@ -86,9 +101,9 @@ def run_checks(sd, cfg_path, version, reg=None):
             pass
     if IS_WINDOWS:
         out += _windows_apps(sd, cfg_path)
-    else:
+    elif not mac.IS_MAC:
         out += _linux_tools()
-    tor = shutil.which("tor") or (IS_WINDOWS and winlaunch._first_existing(
+    tor = shutil.which("tor") or mac.find_tor() or (IS_WINDOWS and winlaunch._first_existing(
         r"%ProgramFiles%\Tor\tor.exe", r"%LOCALAPPDATA%\Tor\tor.exe",
         r"%USERPROFILE%\Desktop\Tor Browser\Browser\TorBrowser\Tor\tor.exe"))
     out.append(item("tor", "Tor (optional)", "ok" if tor else "info",
@@ -100,7 +115,7 @@ def run_checks(sd, cfg_path, version, reg=None):
 
 
 def tor_available():
-    return bool(shutil.which("tor") or (IS_WINDOWS and winlaunch._first_existing(
+    return bool(shutil.which("tor") or mac.find_tor() or (IS_WINDOWS and winlaunch._first_existing(
         r"%ProgramFiles%\Tor\tor.exe", r"%LOCALAPPDATA%\Tor\tor.exe",
         r"%USERPROFILE%\Desktop\Tor Browser\Browser\TorBrowser\Tor\tor.exe")))
 
@@ -209,7 +224,7 @@ def connection_test(cfg_path, sd, sites=TEST_SITES, timeout=25):
                 head += chunk
             if b" 200" not in head.split(b"\r\n", 1)[0]:
                 raise OSError("the proxy could not reach the site")
-            t = ssl.create_default_context().wrap_socket(s, server_hostname=host)
+            t = public_context().wrap_socket(s, server_hostname=host)
             t.sendall(f"HEAD / HTTP/1.1\r\nHost: {host}\r\nUser-Agent: netpoke-test\r\n"
                       "Connection: close\r\n\r\n".encode())
             status = t.recv(64).split(b"\r\n", 1)[0].decode(errors="replace")

@@ -1,4 +1,5 @@
 """The desktop app's own preferences (gui.json next to netpoke's config.json)."""
+import copy
 import json
 import os
 
@@ -10,7 +11,7 @@ DEFAULTS = {
     "first_run_done": False,
     "store_note_done": False,     # the note about Microsoft Store apps was dismissed
     "recent": [],                 # [{"name", "path", "args", "app_id"}], newest first
-    "system_ok": [],              # app keys the user agreed may use the Windows proxy setting
+    "system_ok": [],              # app keys the user agreed may use the Windows (or Mac) proxy setting
 }
 MAX_RECENT = 12
 
@@ -18,7 +19,7 @@ MAX_RECENT = 12
 class Prefs:
     def __init__(self, path):
         self.path = path
-        self.data = dict(DEFAULTS)
+        self.data = copy.deepcopy(DEFAULTS)     # its lists are changed in place
         try:
             with open(path, encoding="utf-8") as fh:
                 loaded = json.load(fh)

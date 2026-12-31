@@ -1,10 +1,11 @@
 """Explicit-proxy front end: SOCKS5 and HTTP (CONNECT and plain) on 127.0.0.1.
 
-Used where there is no network namespace to capture traffic in (Windows), and anywhere a program
+Used where there is no network namespace to capture traffic in (Windows, macOS), and anywhere a program
 can simply be pointed at a proxy. Every HTTPS connection goes through the same per-site chain as
 the transparent proxy (direct, split, Tor), so the behaviour is the same; only the way traffic
 reaches the proxy differs.
 """
+import errno
 import ipaddress
 import re
 import socket
@@ -16,6 +17,7 @@ import time
 from .proxy import Proxy, dial, is_sinkhole, log, pipe
 
 TLS_PORTS = {443}
+IS_MAC = sys.platform == "darwin"
 
 
 def resolve(host, port):
@@ -205,7 +207,10 @@ class FrontProxy(Proxy):
             _copy_body(rd, up, hdr, request=True)
             urd = _Reader(up)
             rhead = urd.head()
-        except ConnectionError:            # closed or reset; a timeout is not retried
+        except OSError as e:               # closed or reset; a timeout is not retried
+            # EPROTOTYPE: what macOS says when the connection is just being closed.
+            if not isinstance(e, ConnectionError) and e.errno != errno.EPROTOTYPE:
+                raise
             if not reused or has_body or method.upper() not in ("GET", "HEAD", "OPTIONS"):
                 raise
             # The server closed an idle kept-alive connection before answering: a safe request
@@ -243,12 +248,16 @@ class FrontProxy(Proxy):
     # ------------------------------------------------------------------ routing
 
     def client_program(self, c):
-        """The listed (excluded) program this connection comes from, or None. Windows only."""
+        """The listed (excluded) program this connection comes from, or None.
+        Windows and macOS."""
         if not self.exclusions.apps:
             return None
-        from . import wintcp
+        if IS_MAC:
+            from . import macproc as net
+        else:
+            from . import wintcp as net
         try:
-            return wintcp.excluded_client(c.getpeername()[1], self.listen_port, self.exclusions)
+            return net.excluded_client(c.getpeername()[1], self.listen_port, self.exclusions)
         except (OSError, AttributeError):
             return None
 
@@ -300,6 +309,9 @@ class FrontProxy(Proxy):
     # ------------------------------------------------------------------ server
 
     def serve_forever(self, port, host="127.0.0.1", ready=None):
+        if IS_MAC:
+            from .macproc import raise_file_limit
+            raise_file_limit()
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         if sys.platform != "win32":
             srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -315,8 +327,16 @@ class FrontProxy(Proxy):
             try:
                 c, _ = srv.accept()
             except OSError:
+                if IS_MAC and srv.fileno() != -1:
+                    time.sleep(0.05)        # out of files, or a client that already left: go on
+                    continue
                 return
-            threading.Thread(target=self.handle, args=(c,), daemon=True).start()
+            try:
+                threading.Thread(target=self.handle, args=(c,), daemon=True).start()
+            except RuntimeError:            # macOS allows a process a few thousand threads
+                if not IS_MAC:
+                    raise
+                c.close()
 
     def start(self, port=0, host="127.0.0.1"):
         """Serve in a background thread; returns the port once listening."""

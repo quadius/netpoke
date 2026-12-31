@@ -247,7 +247,8 @@ def test_rule_level_probe_path_is_used():
     cfg = {"decoy_names": ["decoy.one"], "tunnel_socks5": None, "probe_path": "/",
            "verdict_ttl": 600, "rules": [{"suffix": "blocked.test", "mode": "auto",
                                           "probe_path": "/v2/settings"}]}
-    Policy(cfg, os.path.join(d, "v.json"), probe=probe, addresses=lambda h, ip: [ip]).decide(
+    Policy(cfg, os.path.join(d, "v.json"), probe=probe, addresses=lambda h, ip: [ip],
+           split_probe=lambda *a: False).decide(
         "www.blocked.test", "1.2.3.4")
     assert seen and set(seen) == {"/v2/settings"}
 
@@ -352,6 +353,7 @@ def test_pinned_host_goes_straight_to_a_tunnel_tier():
     assert d2.mode == "tunnel" and d2.via == "tor"       # never the decoy again
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="only used from a Linux network namespace")
 def test_hostdial_passes_a_connected_socket(tmp_path):
     from netpoke import hostdial
     srv = socket.socket()
