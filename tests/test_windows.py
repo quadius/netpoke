@@ -685,6 +685,13 @@ def test_the_netpoke_window_is_not_the_users_edge():
     assert winlaunch.other_instances("steam.exe", PROCS, lambda p: CMDS.get(p, "")) == [30]
 
 
+def test_firefox_updating_in_the_background_is_not_an_open_firefox():
+    procs = [(1, 0, "svchost.exe"), (50, 1, "firefox.exe"), (51, 50, "firefox.exe")]
+    cmds = {50: r'"C:\Program Files\Mozilla Firefox\firefox.exe" --MOZ_LOG sync --backgroundtask backgroundupdate'}
+    assert winlaunch.other_instances("firefox.exe", procs, lambda p: cmds.get(p, "")) == []
+    assert winlaunch.other_instances("firefox.exe", procs + [(60, 1, "firefox.exe")], lambda p: cmds.get(p, "")) == [60]
+
+
 def test_close_instances_graceful_then_forced():
     alive = {20, 21}
     kills = []

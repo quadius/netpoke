@@ -366,18 +366,23 @@ INDEPENDENT = CHROMIUM | {"firefox.exe", "zen.exe", "librewolf.exe", "floorp.exe
                           "werfault.exe", "openwith.exe"}
 
 
+# Firefox's hidden updater is firefox.exe too. It has its own profile: it doesn't keep a new
+# Firefox from starting, and it must not be closed.
+BACKGROUND_TASK = "-backgroundtask"
+
+
 def other_instances(image, procs=None, cmdline=None):
-    """PIDs of `image` that belong to the user, not to the Netpoke app's own window (whose
-    browser processes, and their children, are left out). Falls back to tasklist."""
+    """PIDs of `image` that belong to the user: not the Netpoke app's own window, not a
+    browser's background task (nor the children of either). Falls back to tasklist."""
     procs = processes() if procs is None else procs
     if procs is None:
         return [0] if running(image) else []
     cmdline = cmdline or command_line
     low = image.lower()
     ours = {pid for pid, _pp, name in procs
-            if name.lower() == low and GUI_WINDOW_MARK in cmdline(pid).lower()}
+            if name.lower() == low and any(m in cmdline(pid).lower() for m in (GUI_WINDOW_MARK, BACKGROUND_TASK))}
     grew = bool(ours)
-    while grew:                                  # renderers and helpers of the app's window
+    while grew:                                  # renderers and helpers of those
         grew = False
         for pid, ppid, _name in procs:
             if ppid in ours and pid not in ours:

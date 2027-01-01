@@ -75,6 +75,7 @@ jobs:
         shell: pwsh
         run: |
           $shot = "$env:RUNNER_TEMP\ff.png"
+          Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | ForEach-Object { "already running: $($_.CommandLine)" }
           netpoke firefox --headless --no-remote --screenshot $shot https://example.com/
           $log = Get-Content (Get-Content "$env:LOCALAPPDATA\netpoke\last-run.txt")
           $log
