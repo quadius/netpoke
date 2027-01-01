@@ -423,6 +423,7 @@ class Page:
             os.dup2(60, 3)
             os.dup2(61, 4)
         self.proc = subprocess.Popen([exe, "--headless", "--no-sandbox", "--disable-gpu", "--no-proxy-server",
+                                      "--password-store=basic",       # not the desktop keyring: it may hang, or ask
                                       f"--user-data-dir={profile}", f"--window-size={size[0]},{size[1]}",
                                       "--remote-debugging-pipe", "about:blank"], preexec_fn=pipes, close_fds=False,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
